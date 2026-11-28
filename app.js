@@ -311,6 +311,9 @@ function closeAnnounce(markSeen = true) {
 }
 
 async function loadAnnounce() {
+  /* на странице внешнего профиля /ник объявление не показываем:
+     его затемнение перехватывает кнопку «Написать» */
+  if (document.documentElement.dataset.route) return;
   let data;
   try {
     const res = await fetch(`/announce.json?t=${Date.now()}`, { cache: 'no-store' });
@@ -391,7 +394,6 @@ paintTheme(THEMES.includes(document.documentElement.dataset.theme)
   ? document.documentElement.dataset.theme
   : 'dark');
 loadSnow();
-loadAnnounce();
 
 /* -------------------------------------------------------------- обои */
 
@@ -829,6 +831,7 @@ function paintRouteChannel(route) {
 async function openRoute(nick) {
   const name = String(nick || '').replace(/^@+/, '').toLowerCase();
   if (!/^[a-z0-9_]{3,20}$/.test(name)) return false;
+  if (!$('#announce').hidden) closeAnnounce(false);
   let info;
   try {
     info = await publicRouteInfo(name);
@@ -5435,7 +5438,9 @@ if (window.visualViewport) {
     if (!data.user) {
       const nick = routeNick();
       if (nick && await openRoute(nick)) return;
-      return showAuth();
+      showAuth();
+      loadAnnounce();
+      return;
     }
     state.me = data.user;
     state.stats = data.stats;
@@ -5447,15 +5452,21 @@ if (window.visualViewport) {
       const err = $('#auth-error');
       err.textContent = 'Ключи шифрования не найдены на этом устройстве — войди заново';
       err.classList.add('show');
+      loadAnnounce();
       return;
     }
     showApp();
     const nick = routeNick();
-    if (nick) openRoute(nick);
+    if (nick) {
+      if (!(await openRoute(nick))) loadAnnounce();
+    } else {
+      loadAnnounce();
+    }
   } catch {
     const nick = routeNick();
     if (nick && await openRoute(nick)) return;
     showAuth();
+    loadAnnounce();
   }
 })();
 /* ------------------------------------------------ стекло композера
