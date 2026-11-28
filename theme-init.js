@@ -28,7 +28,23 @@
 
     var patterns = ['cosmos', 'games', 'nature', 'music', 'food', 'animals', 'travel', 'party'];
     var legacy = { dots: 'cosmos', waves: 'nature', grid: 'games', diag: 'music', rings: 'food', plaid: 'travel', zigzag: 'party', aurora: 'cosmos' };
-    var wp = localStorage.getItem('papuz-wallpaper') || 'none';
+
+    /* один раз включаем «Космос» всем, у кого не было обоев. Тему не трогаем;
+       после миграции явное «без обоев» снова уважается. */
+    var wallMigrated = 'papuz-wall-default-v1';
+    try {
+      if (!localStorage.getItem(wallMigrated)) {
+        var before = localStorage.getItem('papuz-wallpaper');
+        var hasWall = !!before && before !== 'none' && (legacy[before] || patterns.indexOf(before) >= 0);
+        if (!hasWall) {
+          localStorage.setItem('papuz-wallpaper', 'cosmos');
+          localStorage.setItem('papuz-wall-tone', 'theme');
+        }
+        localStorage.setItem(wallMigrated, '1');
+      }
+    } catch (e) { /* приватный режим: обои по умолчанию останутся в памяти */ }
+
+    var wp = localStorage.getItem('papuz-wallpaper') || 'cosmos';
     if (legacy[wp]) wp = legacy[wp];
     if (wp !== 'none' && patterns.indexOf(wp) < 0) wp = 'none';
     if (wp !== 'none') document.documentElement.dataset.wallpaper = wp;

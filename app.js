@@ -414,18 +414,19 @@ const WALL_TONE_NAMES = {
   light: 'Светлая', dark: 'Тёмная', theme: 'Как тема', colorful: 'Разноцветная',
 };
 
-let wallPattern = 'none';
+let wallPattern = 'cosmos';
 let wallTone = 'theme';
 let lastWallPattern = 'cosmos';
 
 function readWallpaper() {
-  let pattern = 'none';
+  let pattern = 'cosmos';
   let tone = 'theme';
   try {
     let p = localStorage.getItem(WALL_KEY);
     const t = localStorage.getItem(WALL_TONE_KEY);
     if (WALL_LEGACY[p]) p = WALL_LEGACY[p];
-    if (p === 'none' || WALLPAPERS.includes(p)) pattern = p || 'none';
+    if (p === 'none') pattern = 'none';
+    else if (WALLPAPERS.includes(p)) pattern = p;
     if (WALL_TONES.includes(t)) tone = t;
   } catch { /* приватный режим */ }
   return { pattern, tone };
