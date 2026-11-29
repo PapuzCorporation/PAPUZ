@@ -1745,6 +1745,7 @@ const ICONS = {
   mute: { stroke: ['M4.5 10v4h2.8l3.9 3.2V6.8L7.3 10H4.5Z', 'M15.5 10l4 4m0-4-4 4'] },
   check: { stroke: ['M4 12.6 8 16.6 15.4 7.4'] },
   checks: { stroke: ['M3.2 12.6 7.2 16.6 14.6 7.4', 'M11 12.6l4 4L22.4 7.4'] },
+  star: { fillRule: 'evenodd', fill: ['M12 2L14.82 8.12L21.51 8.91L16.57 13.48L17.88 20.09L12 16.8L6.12 20.09L7.43 13.48L2.49 8.91L9.18 8.12ZM12 6.8L13.47 9.98L16.95 10.39L14.38 12.77L15.06 16.21L12 14.5L8.94 16.21L9.62 12.77L7.05 10.39L10.53 9.98Z'] },
 };
 
 function icon(name, cls = '') {
@@ -1758,6 +1759,7 @@ function icon(name, cls = '') {
     const p = document.createElementNS(SVGNS, 'path');
     p.setAttribute('d', d);
     p.setAttribute('fill', 'currentColor');
+    if (spec.fillRule) p.setAttribute('fill-rule', spec.fillRule);
     svg.append(p);
   }
   for (const d of spec.stroke || []) {
@@ -3102,6 +3104,7 @@ sendBtn.addEventListener('click', (e) => {
 });
 
 $('#btn-attach').append(icon('attach'));
+$('#btn-star').append(icon('star'));
 $('#p-toggle').append(icon('play'));
 $('#p-close').append(icon('close'));
 $('#rec-cancel').append(icon('trash'));
