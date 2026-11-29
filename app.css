@@ -698,12 +698,25 @@ html[data-glass="safari"] .composer{
 .c-btn .ico{width:21px;height:21px;pointer-events:none}
 .c-btn:active{transform:scale(.93);background:var(--c-btn-bg-active)}
 .c-btn[aria-expanded="true"]{color:var(--send-fg);background:var(--send-grad-press),var(--glass-bg,var(--card-bg));border-color:var(--send-line-press)}
-.c-field{flex:1;min-width:0;min-height:44px;box-sizing:border-box;
+.c-field{position:relative;isolation:isolate;flex:1;min-width:0;min-height:44px;box-sizing:border-box;
   display:flex;align-items:flex-end;gap:4px;padding:2px 4px 2px 15px;border-radius:22px;
   background:var(--glass-bg,var(--card-bg));border:1px solid var(--glass-line,var(--line));
   box-shadow:var(--glass-shadow);
   transition:border-color .2s,background .2s}
 .c-field:focus-within{border-color:var(--input-focus-line);background:var(--glass-bg-focus,var(--input-bg-focus))}
+/* Мягкое свечение у звезды — обычный градиент на отдельном слое.
+   Ни filter, ни backdrop-filter, ни анимации: только opacity, поэтому
+   слой не пересчитывает пиксели и не тормозит прокрутку ленты. */
+.c-glow{position:absolute;inset:0;z-index:0;border-radius:inherit;pointer-events:none;
+  background:
+    radial-gradient(56% 150% at 100% 50%,
+      var(--send-line) 0%,
+      color-mix(in srgb,var(--send-line) 45%,transparent) 55%,
+      transparent 100%),
+    linear-gradient(90deg,transparent 58%,color-mix(in srgb,var(--send-line) 40%,transparent) 100%);
+  opacity:.85;transition:opacity .3s var(--ease)}
+.c-field:focus-within .c-glow{opacity:1}
+.c-field > textarea,.c-field > .c-star{position:relative;z-index:1}
 /* Одна строка — ровно 38px (24px строка + 14px паддинга), поле — 44px.
    overflow-y по умолчанию hidden: Firefox иначе превращает схлопнутое
    поле в прокручиваемую полоску с плейсхолдером. JS включает auto
@@ -714,10 +727,10 @@ html[data-glass="safari"] .composer{
 .c-field textarea::-webkit-resizer{display:none;width:0;height:0;background:none}
 .c-field textarea::-webkit-scrollbar{width:0;height:0;display:none}
 .c-field textarea::placeholder{color:var(--glass-muted,var(--muted))}
-.c-star{width:34px;height:34px;flex:none;align-self:flex-end;margin:0 2px 3px 0;padding:0;
+.c-star{width:38px;height:38px;flex:none;align-self:flex-end;margin:0;padding:0;
   display:grid;place-items:center;border:0;border-radius:50%;background:none;
   color:var(--c-btn-ink);transition:transform .16s var(--ease),background .2s,color .2s}
-.c-star .ico{width:21px;height:21px;pointer-events:none}
+.c-star .ico{width:25px;height:25px;pointer-events:none}
 .c-star:active{transform:scale(.9);background:var(--c-btn-bg-active)}
 .send{
   position:relative;width:42px;height:42px;flex:none;border-radius:50%;
@@ -949,6 +962,10 @@ html[data-glass="full"][data-theme="sakura"] .c-field::after{
     rgba(150,90,160,.12) 42%, rgba(110,50,80,.04) 58%,
     rgba(80,110,170,.12) 76%, rgba(110,50,80,.22) 92%, rgba(110,50,80,.30))
 }
+/* В режимах стекла свечение остаётся фоном: не попадает в поток и не
+   перекрывает текст (тот лежит выше, z-index:2). */
+html[data-glass="safari"] .c-field > .c-glow,
+html[data-glass="full"] .c-field > .c-glow{position:absolute;inset:0;z-index:1}
 
 /* Кнопка отправки/записи: то же стекло, но с акцентом темы.
    Заливка остаётся в send-цветах, а кольцо и блик берут цвет темы,
