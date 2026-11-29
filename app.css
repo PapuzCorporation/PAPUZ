@@ -489,7 +489,7 @@ html[data-theme="sakura"] .snow i b{--snow-ink:#bcd8e6;--snow-glow:rgba(110,145,
 .chat-item-bottom{display:flex;align-items:center;gap:8px;min-width:0;margin-top:2px}
 .chat-item-last{flex:1;min-width:0;font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .chat-item-last b{color:var(--muted-2);font-weight:400}
-.chat-item-last .ticks{color:var(--mine-ticks);opacity:.55;margin-right:4px;vertical-align:-2px}
+.chat-item-last .ticks{color:var(--mine-ticks);opacity:.7;margin-right:4px;vertical-align:-2px}
 .chat-item-last .ticks.read{opacity:1}
 .chat-item.has-unread .chat-item-name{font-weight:600;color:var(--ink)}
 .badge{

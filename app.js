@@ -1061,6 +1061,9 @@ async function loadChats() {
       c.lastMessage = prev.lastMessage;
       c.unread = prev.unread;
     }
+    /* прочтение только растёт: ответ, ушедший до события read, не должен
+       откатывать уже показанные две галочки назад */
+    if (prev && Number(prev.peerRead) > Number(c.peerRead)) c.peerRead = prev.peerRead;
     if (prev?.clearedId) c.clearedId = prev.clearedId;
   }
   for (const p of previews) {
@@ -5268,7 +5271,7 @@ function connectWs() {
 
     if (msg.type === 'read') {
       const chat = state.chats.find((c) => c.id === msg.chatId);
-      if (chat && msg.userId !== state.me.id) {
+      if (chat && msg.userId !== state.me.id && chat.type === 'dm') {
         chat.peerRead = Math.max(chat.peerRead || 0, Number(msg.id) || 0);
         updateTicks(msg.chatId);
         scheduleRenderChats();
