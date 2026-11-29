@@ -1286,10 +1286,14 @@ function paintChatLast(last, c, dmPeer) {
   if (who) {
     const p = document.createElement('b');
     p.textContent = who;
-    last.append(p, t);
-  } else {
-    last.append(t);
+    last.append(p);
   }
+  /* в личных чатах видно, прочитал ли собеседник последнее сообщение:
+     одна галочка — отправлено, две — прочитано */
+  if (c.type === 'dm' && c.lastMessage.mine) {
+    last.append(ticksEl((c.peerRead || 0) >= c.lastMessage.id));
+  }
+  last.append(t);
 }
 
 function paintChatItem(btn, c, i, dmPeer) {
@@ -1306,6 +1310,7 @@ function paintChatItem(btn, c, i, dmPeer) {
   const sig = [
     c.id === state.activeId ? 1 : 0, c.type, c.title || '', c.avatar || '', c.members || 0,
     Number(c.unread) || 0, state.preview.get(c.id) || '', avKey,
+    Number(c.peerRead) || 0,
     lm ? `${lm.id}|${lm.at}|${lm.kind || ''}|${lm.mine ? 1 : 0}|${lm.senderName || ''}|${lm.media || ''}|${lm.kind === 'system' ? (lm.body || '') : ''}` : '',
     dmPeer ? `${dmPeer.online ? 1 : 0}|${dmPeer.lastSeen || 0}|${dmPeer.displayName || ''}|${dmPeer.username || ''}` : '',
   ].join('\u0001');
@@ -5266,6 +5271,7 @@ function connectWs() {
       if (chat && msg.userId !== state.me.id) {
         chat.peerRead = Math.max(chat.peerRead || 0, Number(msg.id) || 0);
         updateTicks(msg.chatId);
+        scheduleRenderChats();
       }
       return;
     }
