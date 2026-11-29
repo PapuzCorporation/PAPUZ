@@ -3482,42 +3482,49 @@ html[data-theme="ocean"]{--glass-bg:rgba(4,11,18,.46);--glass-bg-focus:rgba(3,8,
 html[data-theme="simple"]{--glass-bg:rgba(17,17,17,.48);--glass-bg-focus:rgba(13,13,13,.60)}
 
 /* ------------------------------------ светлые обои в тёмных темах
-   На белых и радужных обоях прозрачное стекло сливается с фоном.
-   Только для этих тонов возвращаем плотное тёмное стекло композера
-   и кнопок; на тёмных и «как тема» обоях остаётся прежнее светлое. */
+   На белых и радужных обоях прозрачное стекло сливается с фоном и
+   композер выглядит серым. Только для этих тонов делаем стекло почти
+   непрозрачным и добавляем светлый кант; на тёмных и «как тема» обоях
+   остаётся прежнее полупрозрачное. */
 html[data-theme="dark"][data-wallpaper]:is([data-wall-tone="light"],[data-wall-tone="colorful"]){
-  --glass-bg:rgba(5,12,9,.58);
-  --glass-bg-focus:rgba(4,10,8,.70);
+  --glass-bg:rgba(5,12,9,.88);
+  --glass-bg-focus:rgba(4,10,8,.94);
+  --glass-line:rgba(255,255,255,.14);
   --glass-blur:blur(16px) saturate(1.08);
   --glass-muted:var(--muted);
 }
 html[data-theme="black"][data-wallpaper]:is([data-wall-tone="light"],[data-wall-tone="colorful"]){
-  --glass-bg:rgba(0,0,0,.58);
-  --glass-bg-focus:rgba(0,0,0,.70);
+  --glass-bg:rgba(0,0,0,.88);
+  --glass-bg-focus:rgba(0,0,0,.94);
+  --glass-line:rgba(255,255,255,.14);
   --glass-blur:blur(16px) saturate(1.02);
   --glass-muted:var(--muted);
 }
 html[data-theme="copper"][data-wallpaper]:is([data-wall-tone="light"],[data-wall-tone="colorful"]){
-  --glass-bg:rgba(17,10,6,.58);
-  --glass-bg-focus:rgba(14,8,5,.70);
+  --glass-bg:rgba(17,10,6,.88);
+  --glass-bg-focus:rgba(14,8,5,.94);
+  --glass-line:rgba(255,235,215,.14);
   --glass-blur:blur(16px) saturate(1.08);
   --glass-muted:var(--muted);
 }
 html[data-theme="neon"][data-wallpaper]:is([data-wall-tone="light"],[data-wall-tone="colorful"]){
-  --glass-bg:rgba(11,6,18,.58);
-  --glass-bg-focus:rgba(9,5,15,.70);
+  --glass-bg:rgba(11,6,18,.88);
+  --glass-bg-focus:rgba(9,5,15,.94);
+  --glass-line:rgba(245,205,255,.14);
   --glass-blur:blur(16px) saturate(1.1);
   --glass-muted:var(--muted);
 }
 html[data-theme="ocean"][data-wallpaper]:is([data-wall-tone="light"],[data-wall-tone="colorful"]){
-  --glass-bg:rgba(3,10,16,.58);
-  --glass-bg-focus:rgba(2,8,13,.70);
+  --glass-bg:rgba(3,10,16,.88);
+  --glass-bg-focus:rgba(2,8,13,.94);
+  --glass-line:rgba(205,235,255,.14);
   --glass-blur:blur(16px) saturate(1.08);
   --glass-muted:var(--muted);
 }
 html[data-theme="simple"][data-wallpaper]:is([data-wall-tone="light"],[data-wall-tone="colorful"]){
-  --glass-bg:rgba(14,14,14,.58);
-  --glass-bg-focus:rgba(10,10,10,.70);
+  --glass-bg:rgba(14,14,14,.88);
+  --glass-bg-focus:rgba(10,10,10,.94);
+  --glass-line:rgba(255,255,255,.14);
   --glass-blur:blur(16px) saturate(1.02);
   --glass-muted:var(--muted);
 }
