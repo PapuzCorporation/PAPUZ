@@ -1524,12 +1524,15 @@ async function openChat(chatId) {
   clearTimeout(state.typingTimers.get('show'));
   setTyping(false);
 
+  let membersReady = null;
   if (isGroup) {
     groupAvatar($('#peer-avatar'), chat, 'av-sm');
     $('#peer-name').textContent = chat.title;
     $('#chat-lock').style.display = 'none';
     updateGroupStatus(chat);
-    if (!chat.preview) loadMembers(chatId).catch(() => {});
+    /* имена над сообщениями берутся из списка участников: грузим его сразу,
+       но перед отрисовкой ждём — иначе у истории на первом открытии нет ников */
+    if (!chat.preview) membersReady = loadMembers(chatId).catch(() => {});
   } else if (peer) {
     avatarEl($('#peer-avatar'), peer, 'av-sm');
     $('#peer-name').textContent = peer.displayName || peer.username;
@@ -1555,6 +1558,15 @@ async function openChat(chatId) {
   if (seq !== openSeq || state.activeId !== chatId) {
     if (openingChatId === chatId) openingChatId = null;
     return;
+  }
+
+  /* сбой загрузки участников не должен скрывать переписку */
+  if (membersReady) {
+    await membersReady;
+    if (seq !== openSeq || state.activeId !== chatId) {
+      if (openingChatId === chatId) openingChatId = null;
+      return;
+    }
   }
 
   const shown = await renderMessages(chatId, { reveal: true });
