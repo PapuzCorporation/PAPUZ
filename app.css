@@ -1614,7 +1614,7 @@ html[data-wallpaper="party"] .wall-rect{fill:url(#wp-party)}
 .msg.has-media .cap{padding:7px 6px 2px;white-space:pre-wrap;word-wrap:break-word}
 /* аудио без подписи — как в TG: строка прямо на фоне, без пузыря */
 .msg.solo-audio{background:none;border:0;box-shadow:none;padding:0;max-width:min(88%,560px)}
-.msg.solo-audio .meta{color:var(--muted);opacity:.9;padding:5px 6px 0}
+.msg.solo-audio .meta{color:var(--muted);opacity:.9;padding:5px 0 0}
 .msg.solo-audio .media-music{padding:0}
 .msg.solo-audio .media-music .m-name,
 .msg.solo-audio .media-music .m-sub{text-shadow:0 1px 2px rgba(0,0,0,.35)}
@@ -1622,6 +1622,18 @@ html[data-theme="light"] .msg.solo-audio .media-music .m-name,
 html[data-theme="light"] .msg.solo-audio .media-music .m-sub,
 html[data-theme="sakura"] .msg.solo-audio .media-music .m-name,
 html[data-theme="sakura"] .msg.solo-audio .media-music .m-sub{text-shadow:0 1px 2px rgba(255,255,255,.55)}
+/* на светлых и радужных обоях тёмной темы строка теряется: даём ей
+   одно плотное стекло, но без второго пузыря вокруг */
+html:is([data-theme="dark"],[data-theme="black"],[data-theme="copper"],[data-theme="neon"],[data-theme="ocean"],[data-theme="simple"])[data-wallpaper]:is([data-wall-tone="light"],[data-wall-tone="colorful"]) .msg.solo-audio{
+  padding:8px 10px 6px;border-radius:14px;
+  background:var(--glass-bg);border:1px solid var(--glass-line);
+  box-shadow:0 12px 28px -24px rgba(0,0,0,.85)}
+/* и наоборот: светлая тема на тёмных обоях */
+html[data-theme="light"][data-wall-tone="dark"] .msg.solo-audio,
+html[data-theme="sakura"][data-wall-tone="dark"] .msg.solo-audio{
+  padding:8px 10px 6px;border-radius:14px;
+  background:var(--glass-bg);border:1px solid var(--glass-line);
+  box-shadow:0 12px 28px -24px rgba(0,0,0,.45)}
 
 .media-img{display:block;border-radius:14px;overflow:hidden;background:var(--media-bg);
   position:relative;cursor:zoom-in;line-height:0}
