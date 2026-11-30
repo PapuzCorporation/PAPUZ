@@ -2433,35 +2433,65 @@ function fileCard(media, ext) {
   return { ico, body };
 }
 
+const MUSIC_EXT_RE = /\.(mp3|wav|m4a|ogg|flac|aac|opus|oga|weba|amr)$/i;
+
+function musicNode(media, chatId, msg) {
+  const name = media.name || 'Аудио';
+  const ext = extOf(name);
+  const base = name.replace(MUSIC_EXT_RE, '') || name;
+  const fmt = (AUDIO_EXT.has(ext) ? ext : 'audio').toUpperCase();
+
+  const card = document.createElement('button');
+  card.type = 'button';
+  card.className = 'media-music';
+
+  const cover = document.createElement('span');
+  cover.className = 'm-cover';
+  cover.append(icon('note'));
+
+  const body = document.createElement('span');
+  body.className = 'm-body';
+  const nm = document.createElement('span');
+  nm.className = 'm-name';
+  nm.textContent = base;
+  const sub = document.createElement('span');
+  sub.className = 'm-sub';
+  sub.textContent = `${fmt} · ${M.humanSize(media.size)}`;
+  const bar = document.createElement('span');
+  bar.className = 'm-bar';
+  const fill = document.createElement('i');
+  bar.append(fill);
+  body.append(nm, sub, bar);
+
+  const btn = document.createElement('span');
+  btn.className = 'm-play';
+  btn.append(icon('play'));
+  card.append(cover, body, btn);
+
+  const hooks = {
+    tick: ({ time, dur, paused }) => {
+      card.classList.add('active');
+      setIcon(btn, paused ? 'play' : 'pause');
+      const p = dur > 0 ? Math.min(1, Math.max(0, time / dur)) : 0;
+      fill.style.transform = `scaleX(${p})`;
+    },
+    reset: () => {
+      card.classList.remove('active');
+      setIcon(btn, 'play');
+      fill.style.transform = 'scaleX(0)';
+    },
+  };
+  card.addEventListener('click', () => {
+    playAudio({ chatId, media, title: name, sub: subtitle(chatId, msg), message: msg, hooks });
+  });
+  return card;
+}
+
 function fileNode(media, chatId, msg) {
   const name = media.name || 'файл';
   const ext = extOf(name);
 
-  if (isAudio(media)) {
-    const card = document.createElement('button');
-    card.type = 'button';
-    card.className = 'media-file is-audio';
-    const { ico, body } = fileCard(media, ext);
-    const btn = document.createElement('span');
-    btn.className = 'f-play';
-    btn.append(icon('play'));
-    card.append(ico, body, btn);
-
-    const hooks = {
-      tick: ({ paused }) => {
-        card.classList.add('active');
-        setIcon(btn, paused ? 'play' : 'pause');
-      },
-      reset: () => {
-        card.classList.remove('active');
-        setIcon(btn, 'play');
-      },
-    };
-    card.addEventListener('click', () => {
-      playAudio({ chatId, media, title: name, sub: subtitle(chatId, msg), message: msg, hooks });
-    });
-    return card;
-  }
+  if (isAudio(media)) return musicNode(media, chatId, msg);
 
   const a = document.createElement('a');
   a.className = 'media-file';
