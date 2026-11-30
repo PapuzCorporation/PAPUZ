@@ -1612,6 +1612,16 @@ html[data-wallpaper="party"] .wall-rect{fill:url(#wp-party)}
 .msg.has-media{padding:5px;max-width:min(88%,560px)}
 .msg.has-media .meta{padding:0 5px 1px}
 .msg.has-media .cap{padding:7px 6px 2px;white-space:pre-wrap;word-wrap:break-word}
+/* аудио без подписи — как в TG: строка прямо на фоне, без пузыря */
+.msg.solo-audio{background:none;border:0;box-shadow:none;padding:0;max-width:min(88%,560px)}
+.msg.solo-audio .meta{color:var(--muted);opacity:.9;padding:5px 6px 0}
+.msg.solo-audio .media-music{padding:0}
+.msg.solo-audio .media-music .m-name,
+.msg.solo-audio .media-music .m-sub{text-shadow:0 1px 2px rgba(0,0,0,.35)}
+html[data-theme="light"] .msg.solo-audio .media-music .m-name,
+html[data-theme="light"] .msg.solo-audio .media-music .m-sub,
+html[data-theme="sakura"] .msg.solo-audio .media-music .m-name,
+html[data-theme="sakura"] .msg.solo-audio .media-music .m-sub{text-shadow:0 1px 2px rgba(255,255,255,.55)}
 
 .media-img{display:block;border-radius:14px;overflow:hidden;background:var(--media-bg);
   position:relative;cursor:zoom-in;line-height:0}

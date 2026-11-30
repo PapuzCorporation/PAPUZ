@@ -2667,6 +2667,7 @@ function messageNodes(chatId, list, texts, isChannelChat, seed = {}, animate = t
       el.classList.add('has-media');
       if (media.length === 1 && media[0].kind === 'circle' && !texts[idx]) el.classList.add('solo-circle');
       if (!texts[idx] && media.every((x) => x.kind === 'photo' || x.kind === 'video')) el.classList.add('solo-media');
+      if (!texts[idx] && media.length === 1 && isAudio(media[0])) el.classList.add('solo-audio');
       el.append(mediaBlock(chatId, media, texts[idx], m));
     } else {
       const t = document.createElement('span');
@@ -2895,6 +2896,7 @@ async function appendMessage(chatId, m) {
     el.classList.add('has-media');
     if (media.length === 1 && media[0].kind === 'circle' && !text) el.classList.add('solo-circle');
     if (!text && media.every((x) => x.kind === 'photo' || x.kind === 'video')) el.classList.add('solo-media');
+    if (!text && media.length === 1 && isAudio(media[0])) el.classList.add('solo-audio');
     el.append(mediaBlock(chatId, media, text, m));
   } else {
     const t = document.createElement('span');
