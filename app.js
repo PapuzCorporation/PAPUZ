@@ -2445,40 +2445,43 @@ function musicNode(media, chatId, msg) {
   card.type = 'button';
   card.className = 'media-music';
 
-  const cover = document.createElement('span');
-  cover.className = 'm-cover';
-  cover.append(icon('note'));
+  const btn = document.createElement('span');
+  btn.className = 'm-play';
+  btn.append(icon('play'));
 
   const body = document.createElement('span');
   body.className = 'm-body';
   const nm = document.createElement('span');
   nm.className = 'm-name';
   nm.textContent = base;
+  const info = document.createElement('span');
+  info.className = 'm-info';
   const sub = document.createElement('span');
   sub.className = 'm-sub';
   sub.textContent = `${fmt} · ${M.humanSize(media.size)}`;
+  const time = document.createElement('span');
+  time.className = 'm-time';
+  info.append(sub, time);
   const bar = document.createElement('span');
   bar.className = 'm-bar';
   const fill = document.createElement('i');
   bar.append(fill);
-  body.append(nm, sub, bar);
-
-  const btn = document.createElement('span');
-  btn.className = 'm-play';
-  btn.append(icon('play'));
-  card.append(cover, body, btn);
+  body.append(nm, info, bar);
+  card.append(btn, body);
 
   const hooks = {
-    tick: ({ time, dur, paused }) => {
+    tick: ({ time: at, dur, paused }) => {
       card.classList.add('active');
       setIcon(btn, paused ? 'play' : 'pause');
-      const p = dur > 0 ? Math.min(1, Math.max(0, time / dur)) : 0;
+      const p = dur > 0 ? Math.min(1, Math.max(0, at / dur)) : 0;
       fill.style.transform = `scaleX(${p})`;
+      time.textContent = dur > 0 ? `${M.clock(at)} / ${M.clock(dur)}` : '';
     },
     reset: () => {
       card.classList.remove('active');
       setIcon(btn, 'play');
       fill.style.transform = 'scaleX(0)';
+      time.textContent = '';
     },
   };
   card.addEventListener('click', () => {
