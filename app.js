@@ -5436,6 +5436,7 @@ const call = {
   restarts: 0,
   iceServers: null,
   iceAt: 0,
+  iceTtl: 0,
   icePromise: null,
   route: '',
   ringStop: null,
@@ -5885,9 +5886,10 @@ function startCallConnectTimeout() {
 }
 
 const CALL_ICE_TTL = 6 * 3600 * 1000;
+const CALL_ICE_RETRY = 5 * 60 * 1000;
 
 async function loadCallIce() {
-  if (call.iceServers && Date.now() - call.iceAt < CALL_ICE_TTL) return call.iceServers;
+  if (call.iceServers && Date.now() - call.iceAt < (call.iceTtl || CALL_ICE_TTL)) return call.iceServers;
   if (call.icePromise) return call.icePromise;
   call.icePromise = (async () => {
     try {
@@ -5896,8 +5898,11 @@ async function loadCallIce() {
       const data = await res.json();
       const list = Array.isArray(data?.iceServers) ? data.iceServers : [];
       call.iceServers = list.length ? [...CALL_STUN, ...list] : CALL_STUN;
+      /* без TURN не кешируем надолго: сервер мог временно не отдать ключи */
+      call.iceTtl = list.length ? CALL_ICE_TTL : CALL_ICE_RETRY;
     } catch {
       call.iceServers = CALL_STUN;
+      call.iceTtl = CALL_ICE_RETRY;
     }
     call.iceAt = Date.now();
     call.icePromise = null;
