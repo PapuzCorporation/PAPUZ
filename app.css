@@ -3545,3 +3545,169 @@ html[data-theme="simple"][data-wallpaper]:is([data-wall-tone="light"],[data-wall
   --glass-blur:blur(16px) saturate(1.02);
   --glass-muted:var(--muted);
 }
+
+/* --------------------------------------------------------------- звонки
+   Экран звонка всегда тёмный: так видео и аватар читаются в любой теме. */
+
+.pf-actions{display:flex;align-items:center;gap:8px;margin-left:auto;flex:none}
+.pf-row .pf-actions .pf-chat-btn{margin-left:0}
+.pf-call-btn{
+  width:38px;height:38px;border-radius:50%;display:grid;place-items:center;flex:none;
+  background:var(--accent-grad);color:var(--on-accent);
+  box-shadow:0 8px 22px -10px rgba(79,220,168,.65),inset 0 1px 0 rgba(255,255,255,.25);
+  transition:transform .16s var(--ease),filter .2s;
+}
+.pf-call-btn:hover{filter:brightness(1.05)}
+.pf-call-btn:active{transform:scale(.93)}
+.pf-call-btn svg{width:19px;height:19px;fill:currentColor}
+
+.call{
+  position:fixed;top:var(--app-top,0);left:0;right:0;height:var(--app-h,100dvh);
+  z-index:80;display:flex;flex-direction:column;overflow:hidden;isolation:isolate;
+  background:radial-gradient(120% 90% at 50% 0%,#10241b 0%,#07110d 52%,#040806 100%);
+  color:#eafff4;
+  padding:calc(14px + env(safe-area-inset-top)) 18px calc(18px + env(safe-area-inset-bottom));
+  animation:callIn .28s var(--ease) both;
+}
+@keyframes callIn{from{opacity:0;transform:scale(1.02)}to{opacity:1;transform:none}}
+
+.call-remote{
+  position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#000;
+  opacity:0;pointer-events:none;z-index:0;transition:opacity .3s var(--ease);
+}
+.call[data-video="1"] .call-remote{opacity:1}
+.call-veil{
+  position:absolute;inset:0;z-index:1;pointer-events:none;
+  background:linear-gradient(180deg,rgba(2,8,5,.72),rgba(2,8,5,.08) 28%,rgba(2,8,5,.1) 62%,rgba(2,8,5,.86));
+}
+.call[data-video="1"] .call-veil{
+  background:linear-gradient(180deg,rgba(2,8,5,.62),rgba(2,8,5,0) 26%,rgba(2,8,5,0) 58%,rgba(2,8,5,.82));
+}
+
+.call-head{position:relative;z-index:3;display:flex;align-items:center;justify-content:space-between;gap:12px;flex:none}
+.call-peer{display:flex;align-items:center;gap:10px;min-width:0}
+.call-peer-text{min-width:0}
+.call-peer-name{font-size:15px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.call-peer-sub{margin-top:1px;font-size:12px;color:rgba(214,255,235,.62);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.call-head-actions{display:flex;align-items:center;gap:8px;flex:none}
+.call-secure{
+  display:inline-flex;align-items:center;gap:5px;padding:5px 9px;border-radius:20px;
+  background:rgba(79,220,168,.12);border:1px solid rgba(120,240,190,.22);
+  color:#a8f5d2;font-size:10.5px;letter-spacing:.04em;text-transform:lowercase;
+}
+.call-secure svg{width:11px;height:11px;fill:currentColor}
+.call-min{
+  width:34px;height:34px;border-radius:50%;display:grid;place-items:center;
+  background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1);color:#d9ffec;
+}
+.call-min svg{width:19px;height:19px}
+.call-min:active{transform:scale(.94)}
+
+.call-stage{
+  position:relative;z-index:2;flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  min-height:0;text-align:center;transition:opacity .3s var(--ease);
+}
+.call[data-video="1"] .call-stage{opacity:0;pointer-events:none}
+.call-orbit{position:relative;display:grid;place-items:center;width:172px;height:172px;margin-bottom:18px}
+.call-orbit .av{
+  width:104px;height:104px;font-size:40px;border-width:1.5px;
+  box-shadow:0 0 0 8px rgba(79,220,168,.06),0 22px 60px -26px #000;
+}
+.call-orbit i{
+  position:absolute;inset:0;border-radius:50%;border:1px solid rgba(120,240,190,.2);
+  animation:callOrbit 2.8s ease-out infinite;
+}
+.call-orbit i:nth-child(2){animation-delay:.9s}
+.call-orbit i:nth-child(3){animation-delay:1.8s}
+@keyframes callOrbit{0%{transform:scale(.62);opacity:0}18%{opacity:.7}100%{transform:scale(1.12);opacity:0}}
+.call[data-state="ringing"] .call-orbit i{animation-duration:1.9s}
+.call[data-state="active"] .call-orbit i,
+.call[data-state="connecting"] .call-orbit i{animation-play-state:paused;opacity:.18}
+.call-stage-name{font-size:24px;font-weight:500;letter-spacing:-.01em;line-height:1.2;max-width:100%;overflow-wrap:anywhere}
+.call-stage-status{margin-top:7px;font-size:13.5px;color:rgba(214,255,235,.62)}
+.call-timer{margin-top:4px;font-size:14px;font-variant-numeric:tabular-nums;color:rgba(214,255,235,.82)}
+.call-unmute{
+  margin-top:16px;padding:8px 16px;border-radius:22px;font-size:12.5px;
+  background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);color:#eafff4;
+}
+
+.call-foot{position:relative;z-index:4;flex:none;display:flex;flex-direction:column;align-items:center;gap:10px}
+.call-controls{display:flex;align-items:center;justify-content:center;gap:20px}
+.call-btn{
+  width:58px;height:58px;border-radius:50%;display:grid;place-items:center;
+  background:rgba(255,255,255,.09);border:1px solid rgba(255,255,255,.13);color:#eafff4;
+  backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+  box-shadow:0 14px 30px -18px #000;
+  transition:transform .15s var(--ease),background .2s,color .2s;
+}
+.call-btn:active{transform:scale(.92)}
+.call-btn svg{width:24px;height:24px;fill:currentColor}
+.call-btn .ic-off{display:none}
+.call-btn.off{background:rgba(255,255,255,.94);color:#08120c;border-color:transparent}
+.call-btn.off .ic-on{display:none}
+.call-btn.off .ic-off{display:block}
+.call-btn.danger{
+  background:linear-gradient(160deg,#ff8b8b,#e05252);color:#2a0707;border-color:transparent;
+  box-shadow:0 16px 34px -16px rgba(224,82,82,.75);
+}
+.call-btn.danger svg{width:26px;height:26px}
+.call-btn.accept{
+  background:linear-gradient(160deg,#7cf0b8,#37c98d);color:#042015;border-color:transparent;
+  box-shadow:0 16px 34px -16px rgba(55,201,141,.75);
+}
+.call-btn.lg{width:68px;height:68px}
+.call-btn.lg svg{width:28px;height:28px}
+.call-answer{display:flex;align-items:center;justify-content:center;gap:52px;padding-bottom:8px}
+
+.call-pip{
+  position:absolute;z-index:5;right:16px;top:calc(72px + env(safe-area-inset-top));
+  width:104px;height:146px;border-radius:16px;overflow:hidden;background:#0a1410;
+  border:1px solid rgba(255,255,255,.14);box-shadow:0 18px 40px -18px #000;
+}
+.call-pip video{width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+.call-pip[data-facing="environment"] video{transform:none}
+.call-flip{
+  position:absolute;right:6px;bottom:6px;width:28px;height:28px;border-radius:50%;
+  display:grid;place-items:center;background:rgba(5,10,8,.6);
+  border:1px solid rgba(255,255,255,.18);color:#eafff4;
+}
+.call-flip svg{width:15px;height:15px}
+
+.call-mini{
+  position:fixed;z-index:75;left:50%;bottom:calc(76px + env(safe-area-inset-bottom));
+  transform:translateX(-50%);display:flex;align-items:center;gap:6px;
+  width:min(420px,calc(100% - 20px));padding:6px 6px 6px 12px;border-radius:22px;
+  background:rgba(9,18,14,.92);border:1px solid rgba(120,240,190,.2);
+  box-shadow:0 18px 44px -20px #000;
+  backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
+  animation:callMiniIn .24s var(--ease) both;
+}
+@keyframes callMiniIn{from{opacity:0;transform:translate(-50%,10px)}to{opacity:1;transform:translate(-50%,0)}}
+.call-mini-main{display:flex;align-items:center;gap:9px;flex:1;min-width:0;padding:6px 4px;color:#eafff4;text-align:left}
+.call-mini-dot{
+  width:8px;height:8px;border-radius:50%;background:#4fdca8;flex:none;
+  box-shadow:0 0 0 4px rgba(79,220,168,.12);animation:callDot 1.8s ease-in-out infinite;
+}
+@keyframes callDot{50%{opacity:.45}}
+.call-mini-name{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.call-mini-time{margin-left:auto;flex:none;font-size:12px;color:rgba(214,255,235,.6);font-variant-numeric:tabular-nums}
+.call-mini-end{
+  width:36px;height:36px;border-radius:50%;display:grid;place-items:center;flex:none;
+  background:linear-gradient(160deg,#ff8b8b,#e05252);color:#2a0707;
+}
+.call-mini-end svg{width:18px;height:18px;fill:currentColor}
+.call-audio-out{position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0;pointer-events:none}
+
+@media (max-width:360px){
+  .call-controls{gap:14px}
+  .call-btn{width:54px;height:54px}
+  .call-btn.lg{width:64px;height:64px}
+  .call-answer{gap:40px}
+  .call-orbit{width:156px;height:156px}
+  .call-orbit .av{width:94px;height:94px;font-size:36px}
+}
+@media (prefers-reduced-motion:reduce){
+  .call,.call-mini{animation:none}
+  .call-orbit i,.call-mini-dot{animation:none}
+  .call-orbit i{opacity:.16}
+}

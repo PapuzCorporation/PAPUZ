@@ -34,7 +34,7 @@
 <meta name="twitter:title" content="PAPUZ">
 <meta name="twitter:description" content="Тихий мессенджер для своих">
 <meta name="twitter:image" content="https://papuz.ru/og-image.png">
-<link rel="stylesheet" href="/app.css?v=179">
+<link rel="stylesheet" href="/app.css?v=180">
 <link rel="modulepreload" href="/crypto.js?v=134">
 <link rel="modulepreload" href="/media.js?v=134">
 <script type="application/ld+json">
@@ -887,7 +887,12 @@
       <p class="pf-p" id="p-bio"></p>
       <div class="pf-row">
         <span class="status-pill"><i></i><span id="p-status">—</span></span>
-        <button class="btn primary pf-chat-btn" id="p-chat" type="button">Написать</button>
+        <div class="pf-actions">
+          <button class="btn primary pf-chat-btn" id="p-chat" type="button">Написать</button>
+          <button class="pf-call-btn" id="p-call" type="button" aria-label="Позвонить" title="Позвонить">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2a1 1 0 0 1 1.02-.24c1.12.37 2.33.57 3.57.57a1 1 0 0 1 1 1V20a1 1 0 0 1-1 1C10.61 21 3 13.39 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.24.2 2.45.57 3.57a1 1 0 0 1-.25 1.02l-2.2 2.2Z"/></svg>
+          </button>
+        </div>
       </div>
       <div class="pf-section">
         <h3 class="pf-h">Сквозное шифрование</h3>
@@ -896,6 +901,86 @@
       </div>
     </div>
   </aside>
+</div>
+
+<!-- ========================= звонок ========================= -->
+<div class="call" id="call" hidden role="dialog" aria-modal="true" aria-label="Звонок" data-state="idle" data-video="0">
+  <video class="call-remote" id="call-remote" autoplay playsinline muted></video>
+  <div class="call-veil"></div>
+
+  <header class="call-head">
+    <div class="call-peer">
+      <span class="av av-sm" id="call-avatar"><span class="av-fallback">?</span></span>
+      <div class="call-peer-text">
+        <div class="call-peer-name" id="call-name">—</div>
+        <div class="call-peer-sub" id="call-sub">Звоним…</div>
+      </div>
+    </div>
+    <div class="call-head-actions">
+      <span class="call-secure" id="call-secure" title="Звонок идёт напрямую между устройствами">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a5 5 0 0 0-5 5v2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-1V7a5 5 0 0 0-5-5Zm-3 7V7a3 3 0 0 1 6 0v2H9Z"/></svg>
+        <span>P2P</span>
+      </span>
+      <button class="call-min" id="call-min" type="button" aria-label="Свернуть звонок">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <main class="call-stage" id="call-stage">
+    <div class="call-orbit">
+      <span class="av av-xl" id="call-avatar-big"><span class="av-fallback">?</span></span>
+      <i></i><i></i><i></i>
+    </div>
+    <div class="call-stage-name" id="call-stage-name">—</div>
+    <div class="call-stage-status" id="call-stage-status">Звоним…</div>
+    <div class="call-timer" id="call-timer" hidden>00:00</div>
+    <button class="call-unmute" id="call-unmute" type="button" hidden>Включить звук</button>
+  </main>
+
+  <div class="call-pip" id="call-pip" hidden>
+    <video id="call-local" autoplay playsinline muted></video>
+    <button class="call-flip" id="call-flip" type="button" aria-label="Сменить камеру">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 0 1 13.66-5.66L20 8M20 4v4h-4M20 12a8 8 0 0 1-13.66 5.66L4 16M4 20v-4h4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
+  </div>
+
+  <footer class="call-foot">
+    <div class="call-controls" id="call-controls">
+      <button class="call-btn" id="call-mic" type="button" aria-label="Выключить микрофон">
+        <svg class="ic-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2Z"/></svg>
+        <svg class="ic-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2Z"/><path d="M3 3l18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      </button>
+      <button class="call-btn" id="call-cam" type="button" aria-label="Включить камеру">
+        <svg class="ic-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2v-2.5l4.2 3.5a1 1 0 0 0 1.8-.8V7.8a1 1 0 0 0-1.8-.8L15 10.5V8a2 2 0 0 0-2-2H4Z"/></svg>
+        <svg class="ic-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2v-2.5l4.2 3.5a1 1 0 0 0 1.8-.8V7.8a1 1 0 0 0-1.8-.8L15 10.5V8a2 2 0 0 0-2-2H4Z"/><path d="M3 3l18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      </button>
+      <button class="call-btn danger" id="call-hang" type="button" aria-label="Завершить звонок">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9c-2.5 0-4.9.4-7.1 1.2-.6.2-1 .8-1 1.5v2.2c0 .5.3.9.8 1l2.5.6c.4.1.9 0 1.2-.4l1.2-1.4c1.5.5 3.1.5 4.6 0l1.2 1.4c.3.4.8.5 1.2.4l2.5-.6c.5-.1.8-.5.8-1v-2.2c0-.7-.4-1.3-1-1.5C16.9 9.4 14.5 9 12 9Z"/></svg>
+      </button>
+    </div>
+    <div class="call-answer" id="call-answer" hidden>
+      <button class="call-btn danger lg" id="call-decline" type="button" aria-label="Отклонить">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9c-2.5 0-4.9.4-7.1 1.2-.6.2-1 .8-1 1.5v2.2c0 .5.3.9.8 1l2.5.6c.4.1.9 0 1.2-.4l1.2-1.4c1.5.5 3.1.5 4.6 0l1.2 1.4c.3.4.8.5 1.2.4l2.5-.6c.5-.1.8-.5.8-1v-2.2c0-.7-.4-1.3-1-1.5C16.9 9.4 14.5 9 12 9Z"/></svg>
+      </button>
+      <button class="call-btn accept lg" id="call-accept" type="button" aria-label="Ответить">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2a1 1 0 0 1 1.02-.24c1.12.37 2.33.57 3.57.57a1 1 0 0 1 1 1V20a1 1 0 0 1-1 1C10.61 21 3 13.39 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.24.2 2.45.57 3.57a1 1 0 0 1-.25 1.02l-2.2 2.2Z"/></svg>
+      </button>
+    </div>
+  </footer>
+</div>
+
+<audio class="call-audio-out" id="call-audio" autoplay></audio>
+
+<div class="call-mini" id="call-mini" hidden>
+  <button class="call-mini-main" id="call-mini-open" type="button">
+    <span class="call-mini-dot"></span>
+    <span class="call-mini-name" id="call-mini-name">—</span>
+    <span class="call-mini-time" id="call-mini-time">00:00</span>
+  </button>
+  <button class="call-mini-end" id="call-mini-end" type="button" aria-label="Завершить звонок">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9c-2.5 0-4.9.4-7.1 1.2-.6.2-1 .8-1 1.5v2.2c0 .5.3.9.8 1l2.5.6c.4.1.9 0 1.2-.4l1.2-1.4c1.5.5 3.1.5 4.6 0l1.2 1.4c.3.4.8.5 1.2.4l2.5-.6c.5-.1.8-.5.8-1v-2.2c0-.7-.4-1.3-1-1.5C16.9 9.4 14.5 9 12 9Z"/></svg>
+  </button>
 </div>
 
 <div class="announce" id="announce" hidden>
@@ -908,6 +993,6 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script src="/twemoji.min.js"></script>
-<script src="/app.js?v=179" type="module"></script>
+<script src="/app.js?v=180" type="module"></script>
 </body>
 </html>
