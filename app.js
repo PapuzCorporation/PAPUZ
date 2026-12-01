@@ -5765,6 +5765,7 @@ function updateCallStatus() {
 function openCallUi(mode) {
   callActive = true;
   stopPlayer();
+  if (recState) finishRecording(true);
   const el = $('#call');
   el.hidden = false;
   el.dataset.state = mode;
