@@ -1942,6 +1942,15 @@ function videoNode(chatId, media) {
 /* ------------------------------------------------------------- плеер */
 
 const player = { audio: null, item: null, circle: null, hooks: null, seq: 0 };
+/* пока идёт звонок, музыка, голосовые и кружки не открываются:
+   иначе они лезут в микрофон и в звук разговора */
+let callActive = false;
+
+function callBlocks(what) {
+  if (!callActive) return false;
+  toast(what);
+  return true;
+}
 
 function audioEl() {
   if (player.audio) return player.audio;
@@ -2046,6 +2055,7 @@ function stopPlayer() {
 }
 
 async function playAudio({ chatId, media, title, sub, message, hooks }) {
+  if (callBlocks('Во время звонка музыка и голосовые недоступны')) return;
   const key = `${chatId}:${media.id}`;
   const a = audioEl();
   if (player.item?.key === key) {
@@ -2073,6 +2083,7 @@ async function playAudio({ chatId, media, title, sub, message, hooks }) {
 }
 
 function playCircle({ chatId, media, box, v, prog }) {
+  if (callBlocks('Во время звонка кружки недоступны')) return;
   if (player.circle?.v === v) {
     if (v.paused) v.play().catch(() => {});
     else v.pause();
@@ -2394,6 +2405,7 @@ function voiceNode(chatId, media, msg) {
   };
 
   btn.addEventListener('click', () => {
+    if (callBlocks('Во время звонка музыка и голосовые недоступны')) return;
     if (player.item?.key !== `${chatId}:${media.id}`) row.classList.add('busy');
     playAudio({ chatId, media, title: 'Голосовое сообщение', sub: subtitle(chatId, msg), message: msg, hooks });
   });
@@ -3130,6 +3142,7 @@ sendBtn.addEventListener('click', (e) => {
   if (input.value.trim().length) return;
   e.preventDefault();
   if (!state.activeId) return;
+  if (callBlocks('Во время звонка голосовые и кружки недоступны')) return;
   if (Date.now() < recPressMuteUntil) { recPressMuteUntil = 0; recPressLong = false; return; }
   recKind = recKind === 'voice' ? 'circle' : 'voice';
   try { localStorage.setItem('papuz-rec-kind', recKind); } catch { /* приватный режим */ }
@@ -3467,6 +3480,7 @@ function cameraStream(facing) {
 
 async function startRecording(kind) {
   if (recState) return;
+  if (callBlocks('Во время звонка запись недоступна')) return;
   const isCircle = kind === 'circle';
   let mic = null;
   let cam = null;
@@ -5749,6 +5763,8 @@ function updateCallStatus() {
 }
 
 function openCallUi(mode) {
+  callActive = true;
+  stopPlayer();
   const el = $('#call');
   el.hidden = false;
   el.dataset.state = mode;
@@ -5776,6 +5792,7 @@ function openCallUi(mode) {
 }
 
 function closeCallUi() {
+  callActive = false;
   const el = $('#call');
   el.hidden = true;
   el.dataset.state = 'idle';

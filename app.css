@@ -3547,8 +3547,8 @@ html[data-theme="simple"][data-wallpaper]:is([data-wall-tone="light"],[data-wall
 }
 
 /* --------------------------------------------------------------- звонки
-   Экран звонка всегда тёмный: так видео и аватар читаются в любой теме.
-   Оттенок фона и акцентов берётся из темы. */
+   Экран звонка берёт фон и акценты из темы: тёмные темы остаются тёмными,
+   light и sakura — светлые. Поверх видео текст всегда светлый. */
 
 :root{
   --call-bg:radial-gradient(120% 90% at 50% 0%,#10241b 0%,#07110d 52%,#040806 100%);
@@ -3562,7 +3562,21 @@ html[data-theme="simple"][data-wallpaper]:is([data-wall-tone="light"],[data-wall
   --call-orbit-line:rgba(120,240,190,.2);
   --call-mini-bg:rgba(9,18,14,.92);
   --call-mini-line:rgba(120,240,190,.2);
+  --call-mini-shadow:0 18px 44px -20px #000;
   --call-pip-bg:#0a1410;
+  --call-panel:rgba(255,255,255,.07);
+  --call-panel-2:rgba(255,255,255,.09);
+  --call-line:rgba(255,255,255,.12);
+  --call-veil:linear-gradient(180deg,rgba(2,8,5,.72),rgba(2,8,5,.08) 28%,rgba(2,8,5,.1) 62%,rgba(2,8,5,.86));
+  --call-veil-video:linear-gradient(180deg,rgba(0,0,0,.62),rgba(0,0,0,0) 26%,rgba(0,0,0,0) 58%,rgba(0,0,0,.82));
+  --call-btn-shadow:0 14px 30px -18px #000;
+  --call-pip-shadow:0 18px 40px -18px #000;
+  --call-flip-bg:rgba(5,10,8,.6);
+  --call-flip-ink:#f4fff9;
+  --call-off-bg:rgba(255,255,255,.94);
+  --call-off-ink:#08120c;
+  --call-accept-bg:var(--call-accent);
+  --call-accept-ink:var(--on-accent);
 }
 html[data-theme="black"]{
   --call-bg:radial-gradient(120% 90% at 50% 0%,#141414 0%,#070707 52%,#000 100%);
@@ -3570,11 +3584,29 @@ html[data-theme="black"]{
   --call-pip-bg:#0a0a0a;
 }
 html[data-theme="light"]{
-  --call-accent:#9af0c4;
-  --call-accent-soft:rgba(79,220,168,.14);
-  --call-accent-line:rgba(120,240,190,.26);
-  --call-accent-glow:rgba(79,220,168,.08);
-  --call-orbit-line:rgba(120,240,190,.24);
+  --call-bg:radial-gradient(120% 90% at 50% 0%,#ffffff 0%,#f0f7ee 52%,#e3efe1 100%);
+  --call-ink:#12241b;
+  --call-muted:rgba(18,36,27,.6);
+  --call-muted-2:rgba(18,36,27,.8);
+  --call-accent:#147a52;
+  --call-accent-soft:rgba(45,170,115,.14);
+  --call-accent-line:rgba(20,122,82,.3);
+  --call-accent-glow:rgba(45,170,115,.1);
+  --call-orbit-line:rgba(20,122,82,.24);
+  --call-mini-bg:rgba(252,255,250,.95);
+  --call-mini-line:rgba(18,60,40,.14);
+  --call-mini-shadow:0 18px 44px -24px rgba(18,60,40,.35);
+  --call-pip-bg:#e8f2e6;
+  --call-panel:rgba(18,60,40,.055);
+  --call-panel-2:rgba(18,60,40,.09);
+  --call-line:rgba(18,60,40,.12);
+  --call-veil:linear-gradient(180deg,rgba(250,254,248,.9),rgba(250,254,248,.16) 28%,rgba(250,254,248,.22) 62%,rgba(250,254,248,.94));
+  --call-btn-shadow:0 14px 30px -20px rgba(18,60,40,.35);
+  --call-pip-shadow:0 18px 40px -20px rgba(18,60,40,.3);
+  --call-off-bg:#12241b;
+  --call-off-ink:#f2f6f0;
+  --call-accept-bg:linear-gradient(135deg,#a8e05c,#35c58a);
+  --call-accept-ink:#0d2a1b;
 }
 html[data-theme="copper"]{
   --call-bg:radial-gradient(120% 90% at 50% 0%,#2a1a10 0%,#140b06 52%,#080402 100%);
@@ -3619,18 +3651,29 @@ html[data-theme="ocean"]{
   --call-pip-bg:#06121c;
 }
 html[data-theme="sakura"]{
-  --call-bg:radial-gradient(120% 90% at 50% 0%,#2a1220 0%,#12060c 52%,#080307 100%);
-  --call-ink:#fff0f6;
-  --call-muted:rgba(255,220,235,.62);
-  --call-muted-2:rgba(255,220,235,.82);
-  --call-accent:#ffb3d1;
-  --call-accent-soft:rgba(197,53,108,.16);
-  --call-accent-line:rgba(255,179,209,.28);
-  --call-accent-glow:rgba(197,53,108,.08);
-  --call-orbit-line:rgba(255,179,209,.24);
-  --call-mini-bg:rgba(24,8,15,.92);
-  --call-mini-line:rgba(255,179,209,.24);
-  --call-pip-bg:#1a0a12;
+  --call-bg:radial-gradient(120% 90% at 50% 0%,#fffdfd 0%,#fbeef4 52%,#f6e0ea 100%);
+  --call-ink:#241219;
+  --call-muted:rgba(36,18,25,.6);
+  --call-muted-2:rgba(36,18,25,.8);
+  --call-accent:#a51f50;
+  --call-accent-soft:rgba(197,53,108,.12);
+  --call-accent-line:rgba(165,31,80,.28);
+  --call-accent-glow:rgba(197,53,108,.1);
+  --call-orbit-line:rgba(165,31,80,.22);
+  --call-mini-bg:rgba(255,250,252,.95);
+  --call-mini-line:rgba(60,18,34,.14);
+  --call-mini-shadow:0 18px 44px -24px rgba(60,20,36,.35);
+  --call-pip-bg:#f7e6ee;
+  --call-panel:rgba(60,18,34,.05);
+  --call-panel-2:rgba(60,18,34,.09);
+  --call-line:rgba(60,18,34,.12);
+  --call-veil:linear-gradient(180deg,rgba(255,250,252,.9),rgba(255,250,252,.16) 28%,rgba(255,250,252,.22) 62%,rgba(255,250,252,.94));
+  --call-btn-shadow:0 14px 30px -20px rgba(60,20,36,.35);
+  --call-pip-shadow:0 18px 40px -20px rgba(60,20,36,.3);
+  --call-off-bg:#3a1626;
+  --call-off-ink:#fff4f8;
+  --call-accept-bg:linear-gradient(135deg,#e05ca4,#c5356c);
+  --call-accept-ink:#fff6fa;
 }
 html[data-theme="simple"]{
   --call-bg:radial-gradient(120% 90% at 50% 0%,#1c1c1c 0%,#0e0e0e 52%,#070707 100%);
@@ -3676,10 +3719,24 @@ html[data-theme="simple"]{
 .call[data-video="1"] .call-remote{opacity:1}
 .call-veil{
   position:absolute;inset:0;z-index:1;pointer-events:none;
-  background:linear-gradient(180deg,rgba(0,0,0,.72),rgba(0,0,0,.08) 28%,rgba(0,0,0,.1) 62%,rgba(0,0,0,.86));
+  background:var(--call-veil);
 }
 .call[data-video="1"] .call-veil{
-  background:linear-gradient(180deg,rgba(0,0,0,.62),rgba(0,0,0,0) 26%,rgba(0,0,0,0) 58%,rgba(0,0,0,.82));
+  background:var(--call-veil-video);
+}
+/* поверх видео текст всегда светлый, в любой теме */
+.call[data-video="1"]{
+  --call-ink:#f2fff8;
+  --call-muted:rgba(235,255,245,.66);
+  --call-muted-2:rgba(235,255,245,.86);
+  --call-accent:#c9ffe4;
+  --call-accent-soft:rgba(255,255,255,.14);
+  --call-accent-line:rgba(255,255,255,.28);
+  --call-panel:rgba(255,255,255,.12);
+  --call-panel-2:rgba(255,255,255,.16);
+  --call-line:rgba(255,255,255,.2);
+  --call-off-bg:rgba(255,255,255,.94);
+  --call-off-ink:#08120c;
 }
 
 .call-head{position:relative;z-index:3;display:flex;align-items:center;justify-content:space-between;gap:12px;flex:none}
@@ -3696,7 +3753,7 @@ html[data-theme="simple"]{
 .call-secure svg{width:11px;height:11px;fill:currentColor}
 .call-min{
   width:34px;height:34px;border-radius:50%;display:grid;place-items:center;
-  background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1);color:var(--call-ink);
+  background:var(--call-panel);border:1px solid var(--call-line);color:var(--call-ink);
 }
 .call-min svg{width:19px;height:19px}
 .call-min:active{transform:scale(.94)}
@@ -3726,22 +3783,22 @@ html[data-theme="simple"]{
 .call-timer{margin-top:4px;font-size:14px;font-variant-numeric:tabular-nums;color:var(--call-muted-2)}
 .call-unmute{
   margin-top:16px;padding:8px 16px;border-radius:22px;font-size:12.5px;
-  background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);color:var(--call-ink);
+  background:var(--call-panel);border:1px solid var(--call-line);color:var(--call-ink);
 }
 
 .call-foot{position:relative;z-index:4;flex:none;display:flex;flex-direction:column;align-items:center;gap:10px}
 .call-controls{display:flex;align-items:center;justify-content:center;gap:20px}
 .call-btn{
   width:58px;height:58px;border-radius:50%;display:grid;place-items:center;
-  background:rgba(255,255,255,.09);border:1px solid rgba(255,255,255,.13);color:var(--call-ink);
+  background:var(--call-panel);border:1px solid var(--call-line);color:var(--call-ink);
   backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
-  box-shadow:0 14px 30px -18px #000;
+  box-shadow:var(--call-btn-shadow);
   transition:transform .15s var(--ease),background .2s,color .2s;
 }
 .call-btn:active{transform:scale(.92)}
 .call-btn svg{width:24px;height:24px;fill:currentColor}
 .call-btn .ic-off{display:none}
-.call-btn.off{background:rgba(255,255,255,.94);color:#08120c;border-color:transparent}
+.call-btn.off{background:var(--call-off-bg);color:var(--call-off-ink);border-color:transparent}
 .call-btn.off .ic-on{display:none}
 .call-btn.off .ic-off{display:block}
 .call-btn.danger{
@@ -3750,7 +3807,7 @@ html[data-theme="simple"]{
 }
 .call-btn.danger svg{width:26px;height:26px}
 .call-btn.accept{
-  background:var(--call-accent);color:var(--on-accent);border-color:transparent;
+  background:var(--call-accept-bg);color:var(--call-accept-ink);border-color:transparent;
   box-shadow:0 16px 34px -16px var(--call-accent-line),inset 0 1px 0 rgba(255,255,255,.25);
 }
 .call-btn.lg{width:68px;height:68px}
@@ -3760,27 +3817,35 @@ html[data-theme="simple"]{
 .call-pip{
   position:absolute;z-index:5;right:16px;top:calc(72px + env(safe-area-inset-top));
   width:104px;height:146px;border-radius:16px;overflow:hidden;background:var(--call-pip-bg);
-  border:1px solid rgba(255,255,255,.14);box-shadow:0 18px 40px -18px #000;
+  border:1px solid var(--call-line);box-shadow:var(--call-pip-shadow);
 }
 .call-pip video{width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
 .call-pip[data-facing="environment"] video{transform:none}
 .call-flip{
   position:absolute;right:6px;bottom:6px;width:28px;height:28px;border-radius:50%;
-  display:grid;place-items:center;background:rgba(5,10,8,.6);
-  border:1px solid rgba(255,255,255,.18);color:var(--call-ink);
+  display:grid;place-items:center;background:var(--call-flip-bg);
+  border:1px solid rgba(255,255,255,.18);color:var(--call-flip-ink);
 }
 .call-flip svg{width:15px;height:15px}
 
 .call-mini{
-  position:fixed;z-index:75;left:50%;bottom:calc(76px + env(safe-area-inset-bottom));
+  position:fixed;z-index:75;left:50%;top:calc(var(--app-top,0px) + 69px);
   transform:translateX(-50%);display:flex;align-items:center;gap:6px;
   width:min(420px,calc(100% - 20px));padding:6px 6px 6px 12px;border-radius:22px;
   background:var(--call-mini-bg);border:1px solid var(--call-mini-line);
-  box-shadow:0 18px 44px -20px #000;
+  box-shadow:var(--call-mini-shadow);
   backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
   animation:callMiniIn .24s var(--ease) both;
 }
-@keyframes callMiniIn{from{opacity:0;transform:translate(-50%,10px)}to{opacity:1;transform:translate(-50%,0)}}
+@keyframes callMiniIn{from{opacity:0;transform:translate(-50%,-10px)}to{opacity:1;transform:translate(-50%,0)}}
+@media (min-width:861px){
+  .call-mini{top:calc(var(--app-top,0px) + 85px)}
+}
+/* на телефоне вне открытого чата не накрываем поиск: там плеера нет,
+   поэтому опускаем панель под строку поиска */
+@media (max-width:860px){
+  body:not(:has(.shell.chat-open)) .call-mini{top:calc(var(--app-top,0px) + 116px)}
+}
 .call-mini-main{display:flex;align-items:center;gap:9px;flex:1;min-width:0;padding:6px 4px;color:var(--call-ink);text-align:left}
 .call-mini-dot{
   width:8px;height:8px;border-radius:50%;background:var(--call-accent);flex:none;
