@@ -5386,12 +5386,13 @@ function setConn(ok) {
    1-на-1 аудио/видео напрямую между устройствами. Сервер только знакомит
    стороны и передаёт offer/answer/ICE; звук и видео через него не идут. */
 
+const CALL_STUN = [
+  { urls: 'stun:stun.cloudflare.com:3478' },
+  { urls: 'stun:stun.l.google.com:19302' },
+  { urls: 'stun:stun1.l.google.com:19302' },
+];
+
 const CALL_ICE = {
-  iceServers: [
-    { urls: 'stun:stun.cloudflare.com:3478' },
-    { urls: 'stun:stun.l.google.com:19302' },
-    { urls: 'stun:stun1.l.google.com:19302' },
-  ],
   iceCandidatePoolSize: 2,
   bundlePolicy: 'max-bundle',
   rtcpMuxPolicy: 'require',
@@ -5430,8 +5431,13 @@ const call = {
   acceptedAt: 0,
   timerId: 0,
   dropTimer: 0,
+  connectTimer: 0,
   restartTimer: 0,
   restarts: 0,
+  iceServers: null,
+  iceAt: 0,
+  icePromise: null,
+  route: '',
   ringStop: null,
   vibId: 0,
   titleId: 0,
@@ -5577,6 +5583,7 @@ function connectCallWs() {
   ws.addEventListener('open', () => {
     if (call.ws !== ws) return;
     call.wsRetry = 0;
+    loadCallIce();
     if (call.id && call.state !== 'idle') sendCall({ type: 'rejoin', callId: call.id });
   });
   ws.addEventListener('message', onCallSignal);
@@ -5599,7 +5606,7 @@ function connectCallWs() {
         if (call.state !== 'idle' && (!call.ws || call.ws.readyState !== 1)) {
           finishCall('Связь потеряна', { remote: true });
         }
-      }, 18000);
+      }, 35000);
     }
     scheduleCallWs();
   });
@@ -5659,7 +5666,11 @@ function onCallSignal(ev) {
       if (msg.callId === call.id && call.state === 'calling') setCallStatus('Гудки…');
       return;
     case 'call-peer-away':
-      if (msg.callId === call.id) setCallStatus('Собеседник переподключается…');
+      if (msg.callId === call.id) {
+        setCallStatus(call.state === 'active'
+          ? 'В звонке · сигнал восстанавливается…'
+          : 'Собеседник переподключается…');
+      }
       return;
     case 'call-peer-back':
       if (msg.callId === call.id) updateCallStatus();
@@ -5749,8 +5760,10 @@ function openCallUi(mode) {
   $('#call-mini-time').textContent = '00:00';
   $('#call-answer').hidden = mode !== 'ringing';
   $('#call-controls').hidden = mode === 'ringing';
-  /* «P2P» показываем только когда собеседник ответил и идёт соединение */
+  /* «P2P»/«TURN» показываем только когда медиа реально соединилось */
   $('#call-secure').hidden = true;
+  const routeText = $('#call-secure-text');
+  if (routeText) routeText.textContent = 'P2P';
   $('#call-unmute').hidden = true;
   $('#call-pip').hidden = true;
   $('#call-remote').srcObject = null;
@@ -5827,8 +5840,75 @@ function stopCallPlaceholder() {
   callPlaceholder = null;
 }
 
-function newCallPc() {
-  const pc = new RTCPeerConnection(CALL_ICE);
+async function detectCallRoute(pc) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const stats = await pc.getStats();
+      let pair = null;
+      stats.forEach((r) => {
+        if (r.type !== 'candidate-pair' || r.state !== 'succeeded') return;
+        if (!pair || r.nominated) pair = r;
+      });
+      if (pair) {
+        const local = stats.get(pair.localCandidateId);
+        const remote = stats.get(pair.remoteCandidateId);
+        const relay = local?.candidateType === 'relay' || remote?.candidateType === 'relay';
+        return relay ? 'relay' : 'p2p';
+      }
+    } catch { /* статистика может быть недоступна */ }
+    await new Promise((resolve) => setTimeout(resolve, 350));
+  }
+  return 'p2p';
+}
+
+async function showCallBadge(pc) {
+  const mode = await detectCallRoute(pc);
+  if (call.pc !== pc || call.state === 'idle') return;
+  call.route = mode;
+  const text = $('#call-secure-text');
+  if (text) text.textContent = mode === 'relay' ? 'TURN' : 'P2P';
+  const badge = $('#call-secure');
+  badge.title = mode === 'relay'
+    ? 'Звук и видео идут через защищённый релей Cloudflare'
+    : 'Звонок идёт напрямую между устройствами';
+  badge.hidden = false;
+}
+
+function startCallConnectTimeout() {
+  clearTimeout(call.connectTimer);
+  call.connectTimer = setTimeout(() => {
+    call.connectTimer = 0;
+    if (call.state === 'idle' || call.state === 'active') return;
+    if (call.pc?.connectionState === 'connected') return;
+    finishCall('Не удалось соединиться. Попробуй другую сеть или VPN.', { remote: true });
+  }, 30000);
+}
+
+const CALL_ICE_TTL = 6 * 3600 * 1000;
+
+async function loadCallIce() {
+  if (call.iceServers && Date.now() - call.iceAt < CALL_ICE_TTL) return call.iceServers;
+  if (call.icePromise) return call.icePromise;
+  call.icePromise = (async () => {
+    try {
+      const res = await fetch('/api/turn', { credentials: 'same-origin', cache: 'no-store' });
+      if (!res.ok) throw new Error('turn');
+      const data = await res.json();
+      const list = Array.isArray(data?.iceServers) ? data.iceServers : [];
+      call.iceServers = list.length ? [...CALL_STUN, ...list] : CALL_STUN;
+    } catch {
+      call.iceServers = CALL_STUN;
+    }
+    call.iceAt = Date.now();
+    call.icePromise = null;
+    return call.iceServers;
+  })();
+  return call.icePromise;
+}
+
+async function newCallPc() {
+  const iceServers = await loadCallIce();
+  const pc = new RTCPeerConnection({ ...CALL_ICE, iceServers });
   call.pendingIce = [];
   call.remoteStream = new MediaStream();
   const audio = $('#call-audio');
@@ -5870,6 +5950,8 @@ function newCallPc() {
     if (s === 'connected') {
       clearTimeout(call.dropTimer);
       call.dropTimer = 0;
+      clearTimeout(call.connectTimer);
+      call.connectTimer = 0;
       call.restarts = 0;
       if (call.state !== 'active') {
         call.state = 'active';
@@ -5878,10 +5960,13 @@ function newCallPc() {
         updateCallStatus();
       }
       if (call.remoteCam) setRemoteCam(true);
+      showCallBadge(pc);
     } else if (s === 'disconnected') {
+      $('#call-secure').hidden = true;
       setCallStatus('Связь прерывается…');
       scheduleCallRestart();
     } else if (s === 'failed') {
+      $('#call-secure').hidden = true;
       scheduleCallRestart(true);
     }
   };
@@ -5895,7 +5980,14 @@ function newCallPc() {
 }
 
 async function makeCallOffer() {
-  const pc = newCallPc();
+  const pc = await newCallPc();
+  if (call.state === 'idle' || call.role !== 'caller') {
+    try { pc.close(); } catch { /* уже закрыт */ }
+    return;
+  }
+  if (call.pc && call.pc !== pc) {
+    try { call.pc.close(); } catch { /* уже закрыт */ }
+  }
   call.pc = pc;
   const audioTx = pc.addTransceiver(call.audioTrack, { direction: 'sendrecv', streams: [call.localStream] });
   call.audioSender = audioTx.sender;
@@ -5968,7 +6060,11 @@ async function onCallSdp(sdp) {
   try {
     let pc = call.pc;
     if (!pc) {
-      pc = newCallPc();
+      pc = await newCallPc();
+      if (call.state === 'idle' || !call.id) {
+        try { pc.close(); } catch { /* уже закрыт */ }
+        return;
+      }
       call.pc = pc;
     }
     if (sdp.type === 'answer') {
@@ -5998,7 +6094,7 @@ async function onCallSdp(sdp) {
 function scheduleCallRestart(force = false) {
   if (call.role !== 'caller' || call.state === 'idle') return;
   if (call.restarts >= 3) {
-    finishCall('Не удалось восстановить связь', { remote: true });
+    finishCall('Не удалось соединиться. Попробуй другую сеть или VPN.', { remote: true });
     return;
   }
   if (call.restartTimer) return;
@@ -6112,7 +6208,6 @@ async function acceptCall() {
   updateCallStatus();
   $('#call-answer').hidden = true;
   $('#call-controls').hidden = false;
-  $('#call-secure').hidden = false;
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: CALL_AUDIO, video: false });
     if (call.state !== 'connecting' || call.role !== 'callee') {
@@ -6122,7 +6217,15 @@ async function acceptCall() {
     call.localStream = stream;
     call.audioTrack = stream.getAudioTracks()[0] || null;
     if (!call.audioTrack) throw new Error('no-mic');
-    if (!call.pc) call.pc = newCallPc();
+    if (!call.pc) {
+      const pc = await newCallPc();
+      if (call.state !== 'connecting' || call.role !== 'callee') {
+        try { pc.close(); } catch { /* уже закрыт */ }
+        return;
+      }
+      call.pc = pc;
+    }
+    startCallConnectTimeout();
     if (!sendCall({ type: 'accept', callId: call.id })) {
       finishCall('Нет связи для звонка', { remote: true });
     }
@@ -6143,7 +6246,7 @@ function onCallAccepted(msg) {
   startCallTimer();
   if (call.state === 'calling' || call.state === 'ringing') call.state = 'connecting';
   updateCallStatus();
-  $('#call-secure').hidden = false;
+  startCallConnectTimeout();
   if (call.role === 'caller') {
     /* после переподключения сигналка могла потерять уже отправленный offer —
        на ответ собеседника отправляем его ещё раз */
@@ -6168,7 +6271,12 @@ function onCallResumed(msg) {
     startCallTimer();
   }
   updateCallStatus();
-  if (call.state !== 'ringing' && call.state !== 'calling') $('#call-secure').hidden = false;
+  if (call.state === 'active') {
+    clearTimeout(call.connectTimer);
+    call.connectTimer = 0;
+  } else {
+    startCallConnectTimeout();
+  }
   if (call.role === 'caller' && (call.acceptedAt || msg.state === 'active')) {
     maybeStartOffer();
     if (call.pc && call.pc.signalingState === 'have-local-offer') {
@@ -6358,6 +6466,8 @@ function cleanupCall() {
   call.dropTimer = 0;
   clearTimeout(call.restartTimer);
   call.restartTimer = 0;
+  clearTimeout(call.connectTimer);
+  call.connectTimer = 0;
   try { call.pc?.close(); } catch { /* уже закрыт */ }
   call.pc = null;
   try { call.localStream?.getTracks().forEach((t) => t.stop()); } catch { /* уже остановлены */ }
@@ -6374,6 +6484,7 @@ function cleanupCall() {
   call.offerSent = false;
   call.acceptedAt = 0;
   call.restarts = 0;
+  call.route = '';
   call.state = 'idle';
   call.id = null;
   call.peer = null;
