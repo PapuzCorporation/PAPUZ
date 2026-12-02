@@ -673,7 +673,7 @@ html[data-theme="sakura"] .snow i b{--snow-ink:#bcd8e6;--snow-glow:rgba(110,145,
 .sticker-panel{
   position:absolute;right:10px;bottom:74px;z-index:20;width:min(340px,calc(100% - 20px));
   padding:10px;border-radius:20px;
-  background:var(--menu-bg);
+  background:var(--bg);
   border:1px solid var(--line-strong);
   box-shadow:var(--menu-shadow),inset 0 1px 0 rgba(255,255,255,.08);
   animation:menuIn .18s linear both;

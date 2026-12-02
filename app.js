@@ -1643,6 +1643,7 @@ async function openChat(chatId) {
   state.activeId = chatId;
   openingChatId = chatId;
   closeChatMore();
+  closeStickers();
 
   const chat = state.chats.find((c) => c.id === chatId);
   const peer = state.peers.get(chatId) || chat?.peer || null;
