@@ -2879,6 +2879,8 @@ async function appendMessage(chatId, m) {
   const media = m.media || [];
   if (media.length && !text) state.preview.set(chatId, MEDIA_LABEL[media[0].kind] || 'Вложение');
   if (chatId !== state.activeId) return;
+  /* пришло сообщение — собеседник уже не печатает */
+  clearTyping();
   /* чат сейчас открывается — ленту целиком соберёт renderMessages */
   if (openingChatId === chatId) return;
   /* сейчас идёт полный рендер этого чата — он сам подхватит новое сообщение */
