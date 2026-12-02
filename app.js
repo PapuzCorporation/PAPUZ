@@ -775,6 +775,9 @@ function showAuth() {
   $('#auth-form').reset();
   $('#auth-error').classList.remove('show');
   setAuthAttempts(null);
+  clearTimeout(nudgeTimer);
+  nudgeTimer = null;
+  closeNotifyNudge(false);
   resetCalls();
   if (state.ws) { state.ws.close(); state.ws = null; }
 }
