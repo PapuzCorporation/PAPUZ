@@ -347,6 +347,8 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;
   loadSnow();
   loadAnnounce();
+  /* вкладку могли заморозить в фоне — поднимаем звонковый сокет заново */
+  if (state.me) connectCallWs();
 });
 
 function paintTheme(theme) {
@@ -1747,7 +1749,6 @@ const ICONS = {
   mute: { stroke: ['M4.5 10v4h2.8l3.9 3.2V6.8L7.3 10H4.5Z', 'M15.5 10l4 4m0-4-4 4'] },
   check: { stroke: ['M4 12.6 8 16.6 15.4 7.4'] },
   checks: { stroke: ['M3.2 12.6 7.2 16.6 14.6 7.4', 'M11 12.6l4 4L22.4 7.4'] },
-  star: { fillRule: 'evenodd', fill: ['M12 2L14.82 8.12L21.51 8.91L16.57 13.48L17.88 20.09L12 16.8L6.12 20.09L7.43 13.48L2.49 8.91L9.18 8.12ZM12 6.8L13.47 9.98L16.95 10.39L14.38 12.77L15.06 16.21L12 14.5L8.94 16.21L9.62 12.77L7.05 10.39L10.53 9.98Z'] },
 };
 
 function icon(name, cls = '') {
@@ -1761,7 +1762,6 @@ function icon(name, cls = '') {
     const p = document.createElementNS(SVGNS, 'path');
     p.setAttribute('d', d);
     p.setAttribute('fill', 'currentColor');
-    if (spec.fillRule) p.setAttribute('fill-rule', spec.fillRule);
     svg.append(p);
   }
   for (const d of spec.stroke || []) {
@@ -3152,7 +3152,6 @@ sendBtn.addEventListener('click', (e) => {
 });
 
 $('#btn-attach').append(icon('attach'));
-$('#btn-star').append(icon('star'));
 $('#p-toggle').append(icon('play'));
 $('#p-close').append(icon('close'));
 $('#rec-cancel').append(icon('trash'));
@@ -5268,6 +5267,8 @@ function connectWs() {
     const reconnect = state.wsRetry > 0;
     state.wsRetry = 0;
     setConn(true);
+    /* связь есть — держим и звонковый сокет живым */
+    connectCallWs();
     /* при первом входе список уже грузится из showApp — не дублируем */
     if (reconnect) loadChats().catch(() => {});
     /* связь вернулась — досылаем всё, что не успело дойти */
@@ -5278,6 +5279,13 @@ function connectWs() {
   ws.addEventListener('message', (ev) => {
     let msg;
     try { msg = JSON.parse(ev.data); } catch { return; }
+
+    /* звонковый сокет мог не подняться (вкладка в фоне) — сигналы звонка
+       приходят обычным сокетом и обрабатываются тем же кодом */
+    if (typeof msg.type === 'string' && msg.type.startsWith('call-')) {
+      onCallSignal({ data: ev.data });
+      return;
+    }
 
     if (msg.type === 'chats') {
       loadChats().catch(() => {});
@@ -5463,6 +5471,79 @@ const call = {
 
 let callCtx = null;
 let callPlaceholder = null;
+let ringAudio = null;
+let ringAudioUrl = '';
+
+/* Гудок для входящего: не таймеры (в фоновой вкладке их душат), а
+   зацикленный звук в <audio>. Так звонок слышно, даже если человек
+   ушёл в другое приложение, а Papuz остался открыт в браузере. */
+function ensureRingAudio() {
+  if (ringAudio) return ringAudio;
+  try {
+    if (!ringAudioUrl) {
+      const rate = 8000;
+      const total = 2.2;
+      const samples = Math.floor(rate * total);
+      const buf = new ArrayBuffer(44 + samples * 2);
+      const dv = new DataView(buf);
+      const put = (off, text) => { for (let i = 0; i < text.length; i++) dv.setUint8(off + i, text.charCodeAt(i)); };
+      put(0, 'RIFF');
+      dv.setUint32(4, 36 + samples * 2, true);
+      put(8, 'WAVE');
+      put(12, 'fmt ');
+      dv.setUint32(16, 16, true);
+      dv.setUint16(20, 1, true);
+      dv.setUint16(22, 1, true);
+      dv.setUint32(24, rate, true);
+      dv.setUint32(28, rate * 2, true);
+      dv.setUint16(32, 2, true);
+      dv.setUint16(34, 16, true);
+      put(36, 'data');
+      dv.setUint32(40, samples * 2, true);
+      for (let i = 0; i < samples; i++) {
+        const t = i / rate;
+        let v = 0;
+        if (t < 0.2) v = Math.sin(2 * Math.PI * 900 * t) * 0.55;
+        else if (t >= 0.3 && t < 0.5) v = Math.sin(2 * Math.PI * 680 * t) * 0.55;
+        const fade = Math.min(1, t / 0.012, Math.max(0, (0.5 - t) / 0.012));
+        dv.setInt16(44 + i * 2, Math.round(v * Math.max(0, fade) * 32767), true);
+      }
+      ringAudioUrl = URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+    }
+    ringAudio = new Audio(ringAudioUrl);
+    ringAudio.loop = true;
+    ringAudio.preload = 'auto';
+    ringAudio.setAttribute('playsinline', '');
+  } catch {
+    ringAudio = null;
+  }
+  return ringAudio;
+}
+
+/* Разблокировка звука на первом касании: после неё браузер разрешает
+   играть гудок без жеста, в том числе из фоновой вкладки. */
+function unlockCallSound() {
+  const a = ensureRingAudio();
+  if (a) {
+    try {
+      a.muted = true;
+      const p = a.play();
+      const done = () => {
+        try { a.pause(); a.currentTime = 0; } catch { /* уже остановлен */ }
+        a.muted = false;
+      };
+      if (p && p.then) p.then(done, () => { a.muted = false; });
+      else done();
+    } catch {
+      a.muted = false;
+    }
+  }
+  callAudioCtx();
+}
+
+document.addEventListener('pointerdown', unlockCallSound, { passive: true, once: true });
+document.addEventListener('touchstart', unlockCallSound, { passive: true, once: true });
+document.addEventListener('keydown', unlockCallSound, { once: true });
 
 function callAudioCtx() {
   try {
@@ -5524,6 +5605,9 @@ function stopCallTones() {
     try { call.ringStop(); } catch { /* уже остановлено */ }
     call.ringStop = null;
   }
+  if (ringAudio) {
+    try { ringAudio.pause(); ringAudio.currentTime = 0; } catch { /* уже остановлен */ }
+  }
   clearInterval(call.vibId);
   call.vibId = 0;
   stopTitleFlash();
@@ -5548,8 +5632,31 @@ function startRingtone() {
     callBeep(660, 0.22, 0.16, 0.08);
   };
   play();
-  const id = setInterval(play, 2300);
-  call.ringStop = () => { stopped = true; clearInterval(id); };
+  const a = ensureRingAudio();
+  let loopTimer = 0;
+  if (a) {
+    try {
+      a.muted = false;
+      a.volume = 0.75;
+      a.currentTime = 0;
+      const p = a.play();
+      if (p && p.catch) {
+        p.catch(() => {
+          /* браузер не дал звук без жеста — остаются короткие гудки */
+          if (!stopped) loopTimer = setInterval(play, 2300);
+        });
+      }
+    } catch {
+      loopTimer = setInterval(play, 2300);
+    }
+  } else {
+    loopTimer = setInterval(play, 2300);
+  }
+  call.ringStop = () => {
+    stopped = true;
+    clearInterval(loopTimer);
+    if (a) { try { a.pause(); a.currentTime = 0; } catch { /* уже остановлен */ } }
+  };
   startVibrateLoop();
   startTitleFlash();
 }
@@ -5629,14 +5736,18 @@ function connectCallWs() {
 }
 
 function sendCall(payload) {
+  const data = JSON.stringify(payload);
   const ws = call.ws;
-  if (!ws || ws.readyState !== 1) return false;
-  try {
-    ws.send(JSON.stringify(payload));
-    return true;
-  } catch {
-    return false;
+  if (ws && ws.readyState === 1) {
+    try { ws.send(data); return true; } catch { /* попробуем обычным сокетом */ }
   }
+  /* запасной путь: обычный сокет чата. Сервер принимает там же сигналы
+     звонка, поэтому звонок не срывается, если звонковый сокет отвалился */
+  const chat = state.ws;
+  if (chat && chat.readyState === 1) {
+    try { chat.send(data); return true; } catch { /* нет связи */ }
+  }
+  return false;
 }
 
 function callErrorText(code) {
@@ -6165,6 +6276,8 @@ function onCallIncoming(msg) {
   call.restarts = 0;
   call.minimized = false;
   openCallUi('ringing');
+  /* поднимаем звонковый сокет сразу: сигнал мог прийти обычным сокетом */
+  connectCallWs();
   startRingtone();
   acquireCallWake();
   sendCall({ type: 'ringing', callId: call.id });
@@ -6182,8 +6295,10 @@ async function startCall(peer) {
   }
   if (!call.ws || call.ws.readyState !== 1) {
     connectCallWs();
-    toast('Нет связи для звонка, попробуй ещё раз');
-    return;
+    if (!state.ws || state.ws.readyState !== 1) {
+      toast('Нет связи для звонка, попробуй ещё раз');
+      return;
+    }
   }
   closePeerSheet();
   call.state = 'calling';
