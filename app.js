@@ -3457,7 +3457,9 @@ function pinMessagesBottom() {
   if (!messagesAtBottom) return;
   const wrap = $('#messages');
   if (!wrap) return;
-  requestAnimationFrame(() => { wrap.scrollTop = wrap.scrollHeight; });
+  /* без rAF: отложенная прокрутка отставала от роста панели на кадр,
+     и лента у низа дёргалась вниз при переключении на стикеры */
+  wrap.scrollTop = wrap.scrollHeight;
 }
 
 function applyStickerSwap() {
