@@ -4688,7 +4688,7 @@ $('#set-back').addEventListener('click', () => setSettingsView('main'));
 
 /* ------------------------------------------------------- уведомления */
 
-const NOTIFY_CATEGORIES = ['quiet', 'dm', 'groups', 'channels'];
+const NOTIFY_CATEGORIES = ['quiet', 'dm', 'groups', 'channels', 'calls'];
 
 function setSwitch(el, on) {
   el?.classList.toggle('on', !!on);
@@ -4722,7 +4722,7 @@ function renderNotifications() {
   if (!n) return;
 
   const linked = !!n.telegram?.active;
-  const s = n.settings || { quiet: false, dm: true, groups: true, channels: true };
+  const s = n.settings || { quiet: false, dm: true, groups: true, channels: true, calls: true };
   if (state.notifyCode && state.notifyCode.expiresAt <= Date.now()) {
     state.notifyCode = null;
     clearInterval(state.notifyPoll);
@@ -4856,7 +4856,7 @@ $('#btn-notify-link').addEventListener('click', async (e) => {
       state.notify = {
         bot: data.bot,
         telegram: null,
-        settings: { quiet: false, dm: true, groups: true, channels: true },
+        settings: { quiet: false, dm: true, groups: true, channels: true, calls: true },
       };
     }
     renderNotifications();
