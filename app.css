@@ -1790,6 +1790,12 @@ html[data-wallpaper="party"] .wall-rect{fill:url(#wp-party)}
   border-bottom:1px solid var(--line-strong);
   border-bottom-right-radius:2px;transform:rotate(45deg);
 }
+/* Chromium (clone): у меню вложений плотный фон, как у панели стикеров.
+   Safari и Firefox (full) оставляем на стекле. */
+html[data-glass="clone"] .attach-menu,
+html[data-glass="clone"] .attach-menu::after{
+  background:var(--bg);
+}
 @keyframes menuIn{from{opacity:0}to{opacity:1}}
 @keyframes menuRow{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
 .attach-menu button{display:flex;align-items:center;gap:11px;width:100%;min-height:42px;padding:0 8px;
