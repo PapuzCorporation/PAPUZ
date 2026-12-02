@@ -687,10 +687,10 @@ html #chat-body.stickers-open .sticker-panel{height:var(--sticker-h,0px)}
 /* выезд снизу — только когда клавиатуры не было; при подмене панель
    растёт вместе с уезжающей клавиатурой без отдельной анимации */
 html #chat-body.stickers-slide .sticker-panel{animation:stickerUp .22s var(--ease) both}
-html #chat-body.stickers-anchored .composer,
-html #chat-body.stickers-anchored .ch-sub{transition:none}
 html #chat-body.stickers-slide .composer,
 html #chat-body.stickers-slide .ch-sub{transition:bottom .24s var(--ease)}
+html #chat-body.stickers-anchored .composer,
+html #chat-body.stickers-anchored .ch-sub{transition:none}
 html #chat-body.stickers-open .composer,
 html #chat-body.stickers-open .ch-sub{bottom:var(--sticker-h,0px)}
 html #chat-body.stickers-open .composer{padding-bottom:8px}
@@ -711,6 +711,9 @@ html #chat-body.stickers-open .uploads{bottom:calc(var(--composer-h,68px) + var(
   max-width:520px;margin:0 auto;box-sizing:border-box;
   padding:10px 10px calc(10px + env(safe-area-inset-bottom));
   max-height:min(46vh,320px);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+/* панель фиксированной высоты: сетка скроллится внутри неё, а не
+   вылезает за край, когда стикеров станет больше */
+html #chat-body.stickers-open .sticker-list{height:100%;max-height:100%;align-content:start}
 .sticker-item{aspect-ratio:1;min-width:0;min-height:0;border:0;padding:5px;border-radius:14px;background:none;
   display:grid;place-items:center;transition:background .16s var(--ease),transform .16s var(--ease)}
 .sticker-item:hover{background:var(--panel-2)}
