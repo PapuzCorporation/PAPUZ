@@ -3597,6 +3597,29 @@ html[data-theme="simple"][data-wallpaper]:is([data-wall-tone="light"],[data-wall
   --glass-muted:var(--muted);
 }
 
+/* Пепел + светлые (белые) обои: в этой теме --send-grad — сплошной цвет,
+   а не градиент, поэтому многослойный background у кнопки ГС/кружки
+   отбрасывается и белая иконка пропадает на белом фоне. Даём кнопке
+   плотную тёмную заливку. Только для этой пары тема+обои. */
+html[data-theme="simple"][data-wallpaper][data-wall-tone="light"] .send{
+  background:rgba(17,17,17,.92);
+  border-color:rgba(255,255,255,.20);
+}
+html[data-theme="simple"][data-wallpaper][data-wall-tone="light"] .send:active{
+  background:rgba(32,32,32,.96);
+  border-color:rgba(255,255,255,.34);
+}
+html[data-theme="simple"][data-wallpaper][data-wall-tone="light"] .send[disabled]{
+  background:rgba(17,17,17,.92);
+}
+/* на full/safari заливка рисуется в ::before — перекрываем и его */
+html[data-glass="full"][data-theme="simple"][data-wallpaper][data-wall-tone="light"] .send::before,
+html[data-glass="safari"][data-theme="simple"][data-wallpaper][data-wall-tone="light"] .send::before{
+  background:rgba(17,17,17,.92);
+  -webkit-backdrop-filter:none;
+  backdrop-filter:none;
+}
+
 /* --------------------------------------------------------------- звонки
    Экран звонка берёт фон и акценты из темы: тёмные темы остаются тёмными,
    light и sakura — светлые. Поверх видео текст всегда светлый. */
