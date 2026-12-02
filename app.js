@@ -1457,6 +1457,14 @@ function setTyping(on) {
   if (on && nearBottom) requestAnimationFrame(() => { list.scrollTop = list.scrollHeight; });
 }
 
+/* убираем «печатает…» вместе с его таймером: при смене чата, обрыве связи
+   и выходе — иначе индикатор остаётся висеть навсегда */
+function clearTyping() {
+  clearTimeout(state.typingTimers.get('show'));
+  state.typingTimers.delete('show');
+  setTyping(false);
+}
+
 /* высота нижней панели: лента заканчивается над композером, поэтому
    сообщения не выглядывают из-под стекла. Замеряем панель сразу после
    показа чата, до прокрутки вниз. */
@@ -1533,8 +1541,7 @@ async function openChat(chatId) {
      список, а не чужую переписку и не пустые обои */
   if (prevActive && prevActive !== chatId) $('.shell').classList.remove('chat-open');
   /* при переходе в другой чат старый «печатает…» не должен висеть */
-  clearTimeout(state.typingTimers.get('show'));
-  setTyping(false);
+  clearTyping();
 
   let membersReady = null;
   if (isGroup) {
@@ -5203,6 +5210,9 @@ function resetClientState() {
   const ws = state.ws;
   state.ws = null;
   try { ws?.close(); } catch { /* уже закрыт */ }
+  clearTyping();
+  resumeAt = 0;
+  hiddenAt = 0;
   closeProfile();
   state.me = null;
   state.priv = null;
@@ -5260,11 +5270,93 @@ window.addEventListener('focus', () => reportActivity(true));
 /* сигналы звонка, которые сервер присылает без префикса call- */
 const CALL_INBOUND_TYPES = new Set(['sdp', 'ice', 'cam']);
 
+/* живой ли сокет: шлём ping и ждём pong. В фоне браузер засыпает, и сокет
+   может выглядеть открытым, хотя связь давно потеряна. */
+function wsAlive(ws, ms = 3500) {
+  return new Promise((resolve) => {
+    if (!ws || ws.readyState !== 1) return resolve(false);
+    let done = false;
+    const finish = (ok) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      ws.removeEventListener('message', onMessage);
+      resolve(ok);
+    };
+    const onMessage = (ev) => {
+      try {
+        if (JSON.parse(ev.data).type === 'pong') finish(true);
+      } catch { /* не наше сообщение */ }
+    };
+    const timer = setTimeout(() => finish(false), ms);
+    ws.addEventListener('message', onMessage);
+    try { ws.send(JSON.stringify({ type: 'ping' })); } catch { finish(false); }
+  });
+}
+
+/* перечитываем список чатов и открытую переписку: пока вкладка спала,
+   сообщения могли прийти мимо сокета */
+let resyncSeq = 0;
+async function resyncActiveChat() {
+  await loadChats().catch(() => {});
+  const chatId = state.activeId;
+  if (!chatId) return;
+  const seq = ++resyncSeq;
+  try {
+    const { messages } = await api(`/api/chats/${chatId}/messages`);
+    if (seq !== resyncSeq || state.activeId !== chatId) return;
+    const before = state.messages.get(chatId) || [];
+    const merged = mergeMessages(chatId, messages);
+    const changed = merged.length !== before.length
+      || merged.some((m, i) => m.id !== before[i].id);
+    if (changed) {
+      state.messages.set(chatId, merged);
+      const wrap = $('#messages');
+      const nearBottom = wrap.scrollHeight - wrap.scrollTop - wrap.clientHeight < 80;
+      await renderMessages(chatId, { keepScroll: !nearBottom });
+    }
+    if (!document.hidden) markRead(chatId);
+  } catch { /* не критично: связь могла ещё не подняться */ }
+}
+
+/* возврат из фона: проверяем сокет, при необходимости переподключаемся
+   и подтягиваем пропущенное — без перезагрузки страницы */
+let resumeAt = 0;
+async function resumeChat({ resync = false } = {}) {
+  if (!state.me || document.hidden) return;
+  const t = Date.now();
+  if (t - resumeAt < 700) return;
+  resumeAt = t;
+
+  const ws = state.ws;
+  const alive = !!ws && ws.readyState === 1 && await wsAlive(ws, 3500);
+  if (!alive) {
+    /* сокет в процессе подключения не трогаем: второй только помешает */
+    if (ws && ws.readyState !== 0) {
+      try { ws.close(); } catch { /* уже закрыт */ }
+    }
+    state.wsRetry = 0;
+    connectWs();
+    resync = true;
+  }
+  if (resync) await resyncActiveChat();
+}
+
 function connectWs() {
   if (state.ws && (state.ws.readyState === 0 || state.ws.readyState === 1)) return;
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
   const ws = new WebSocket(`${proto}://${location.host}/ws`);
   state.ws = ws;
+
+  /* пульс у каждого сокета свой: старый не должен гасить новый */
+  let pingTimer = 0;
+  let pongTimer = 0;
+  const stopPing = () => {
+    clearInterval(pingTimer);
+    clearTimeout(pongTimer);
+    pingTimer = 0;
+    pongTimer = 0;
+  };
 
   ws.addEventListener('open', () => {
     const reconnect = state.wsRetry > 0;
@@ -5273,17 +5365,38 @@ function connectWs() {
     /* связь есть — держим и звонковый сокет живым */
     connectCallWs();
     /* при первом входе список уже грузится из showApp — не дублируем */
-    if (reconnect) loadChats().catch(() => {});
+    if (reconnect) {
+      loadChats().catch(() => {});
+      /* после обрыва могли прийти сообщения — сразу обновляем открытый чат */
+      resyncActiveChat().catch(() => {});
+    }
     /* связь вернулась — досылаем всё, что не успело дойти */
     flushAllReads(true);
     /* если звонок шёл через этот сокет, сообщаем серверу, что мы снова тут */
     if (call.id && call.state !== 'idle') sendCall({ type: 'rejoin', callId: call.id });
     if (state.activeId) markRead(state.activeId);
+
+    stopPing();
+    pingTimer = setInterval(() => {
+      if (ws.readyState !== 1) return;
+      clearTimeout(pongTimer);
+      try { ws.send(JSON.stringify({ type: 'ping' })); } catch { return; }
+      /* pong не пришёл — сокет мёртвый, закрываем и переподключаемся */
+      pongTimer = setTimeout(() => {
+        if (ws.readyState === 1) {
+          try { ws.close(); } catch { /* уже закрыт */ }
+        }
+      }, 8000);
+    }, 25000);
   });
 
   ws.addEventListener('message', (ev) => {
+    /* любое сообщение значит, что канал жив */
+    clearTimeout(pongTimer);
     let msg;
     try { msg = JSON.parse(ev.data); } catch { return; }
+
+    if (msg.type === 'pong') return;
 
     /* звонковый сокет мог не подняться (вкладка в фоне) — сигналы звонка
        приходят обычным сокетом и обрабатываются тем же кодом */
@@ -5383,12 +5496,21 @@ function connectWs() {
         && state.chats.find((c) => c.id === msg.chatId)?.type !== 'channel') {
       setTyping(true);
       clearTimeout(state.typingTimers.get('show'));
-      state.typingTimers.set('show', () => setTyping(false), 2600);
+      /* именно setTimeout: раньше сюда клали функцию и индикатор не гас */
+      state.typingTimers.set('show', setTimeout(() => {
+        state.typingTimers.delete('show');
+        setTyping(false);
+      }, 2600));
     }
   });
 
   ws.addEventListener('close', (ev) => {
+    stopPing();
+    /* старый сокет закрылся уже после замены — новый не трогаем */
+    if (state.ws !== ws) return;
+    state.ws = null;
     setConn(false);
+    clearTyping();
     if (!state.me) return;
     /* 4001 — сессию отозвали (выход, смена пароля, «выйти на всех»). */
     if (ev.code === 4001) {
@@ -5408,6 +5530,21 @@ function setConn(ok) {
   $('.pulse-dot').classList.toggle('off', !ok);
   $('#conn-state').textContent = ok ? 'подключено' : 'связь потеряна…';
 }
+
+/* возврат на вкладку, интернет или из bfcache — всегда проверяем связь */
+let hiddenAt = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    hiddenAt = Date.now();
+    return;
+  }
+  const away = hiddenAt ? Date.now() - hiddenAt : 0;
+  hiddenAt = 0;
+  resumeChat({ resync: away > 3000 });
+});
+window.addEventListener('focus', () => { resumeChat(); });
+window.addEventListener('online', () => { resumeChat({ resync: true }); });
+window.addEventListener('pageshow', (e) => { if (e.persisted) resumeChat({ resync: true }); });
 
 /* --------------------------------------------------------------- звонки
    1-на-1 аудио/видео напрямую между устройствами. Сервер только знакомит
