@@ -348,10 +348,88 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && !$('#announce').hidden) closeAnnounce(true);
 });
 
+/* Напоминание про уведомления: только тем, у кого Telegram не привязан.
+   Показываем не чаще раза в 3 дня; крестик откладывает на неделю,
+   «Давай» — на месяц и сразу открывает настройки уведомлений. */
+const NUDGE_KEY = 'papuz-tg-nudge';
+const NUDGE_EVERY = 3 * 864e5;
+const NUDGE_SNOOZE = 7 * 864e5;
+const NUDGE_OPENED = 30 * 864e5;
+let nudgeTimer = null;
+
+function nudgeState() {
+  try { return JSON.parse(localStorage.getItem(NUDGE_KEY) || 'null') || {}; }
+  catch { return {}; }
+}
+
+function nudgeAllowed() {
+  if (!state.me || !state.notify) return false;
+  if (state.notify.telegram?.active) return false;
+  const s = nudgeState();
+  if (!s.at) return true;
+  const gap = s.opened ? NUDGE_OPENED : s.dismissed ? NUDGE_SNOOZE : NUDGE_EVERY;
+  return Date.now() - Number(s.at) >= gap;
+}
+
+function closeNotifyNudge(mark = true, opened = false) {
+  const box = $('#tg-nudge');
+  if (!box || box.hidden) return;
+  box.hidden = true;
+  if (mark) {
+    try {
+      localStorage.setItem(NUDGE_KEY, JSON.stringify({
+        at: Date.now(),
+        ...(opened ? { opened: true } : { dismissed: true }),
+      }));
+    } catch { /* приватный режим */ }
+  }
+  const anySheet = $$('.sheet').some((sheet) => !sheet.hidden);
+  document.body.style.overflow = anySheet ? 'hidden' : '';
+}
+
+function openNotifyNudge() {
+  const box = $('#tg-nudge');
+  if (!box || !box.hidden) return;
+  box.hidden = false;
+  document.body.style.overflow = 'hidden';
+  $('#nudge-go').focus({ preventScroll: true });
+}
+
+function tryNotifyNudge() {
+  nudgeTimer = null;
+  if (!nudgeAllowed() || document.hidden) return;
+  if (!$('#announce').hidden) return;
+  if ($$('.sheet').some((sheet) => !sheet.hidden)) return;
+  if (!$('#call').hidden) return;
+  if (!$('#rec').hidden) return;
+  openNotifyNudge();
+}
+
+function scheduleNotifyNudge() {
+  clearTimeout(nudgeTimer);
+  nudgeTimer = null;
+  if (!$('#tg-nudge').hidden || !nudgeAllowed()) return;
+  nudgeTimer = setTimeout(tryNotifyNudge, 15000);
+}
+
+$('#nudge-close').addEventListener('click', () => closeNotifyNudge(true, false));
+$('#nudge-go').addEventListener('click', () => {
+  closeNotifyNudge(true, true);
+  openProfile();
+  setSettingsView('notifications');
+});
+$('#tg-nudge').addEventListener('click', (e) => {
+  if (e.target.closest('[data-nudge-close]')) closeNotifyNudge(true, false);
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !$('#tg-nudge').hidden) closeNotifyNudge(true, false);
+});
+
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;
   loadSnow();
   loadAnnounce();
+  if (state.me) scheduleNotifyNudge();
   /* вкладку могли заморозить в фоне — поднимаем звонковый сокет заново */
   if (state.me) connectCallWs();
 });
@@ -710,7 +788,7 @@ function showApp() {
   $('#me-online').classList.add('on');
   fillProfile();
   refreshStats().then(fillProfile);
-  loadNotifications();
+  loadNotifications().then((n) => { if (n) scheduleNotifyNudge(); });
   initReadQueue();
   loadChats().catch(() => {});
   connectWs();
@@ -4760,6 +4838,11 @@ function renderNotifications() {
   if (!n) return;
 
   const linked = !!n.telegram?.active;
+  if (linked) {
+    clearTimeout(nudgeTimer);
+    nudgeTimer = null;
+    closeNotifyNudge(false);
+  }
   const s = n.settings || { quiet: false, dm: true, groups: true, channels: true, calls: true };
   if (state.notifyCode && state.notifyCode.expiresAt <= Date.now()) {
     state.notifyCode = null;

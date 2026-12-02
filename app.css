@@ -1909,6 +1909,27 @@ body.rec-voice .composer{opacity:0;pointer-events:none}
 .announce-ok:active{transform:scale(.98)}
 .announce-ok:focus-visible{outline:2px solid var(--accent-line);outline-offset:3px}
 
+/* напоминание включить уведомления: компактная карточка на основе announce */
+.nudge{position:fixed;inset:0;z-index:86;display:grid;place-items:center;padding:22px}
+.nudge-backdrop{position:absolute;inset:0;background:rgba(0,0,0,.55);animation:fadeIn .2s ease both}
+.nudge-card{position:relative;width:min(330px,100%);padding:22px 18px 16px;border-radius:22px;
+  background:var(--sheet-bg);border:1px solid var(--line-strong);text-align:center;
+  box-shadow:0 30px 90px -30px rgba(0,0,0,.95);animation:announceIn .3s var(--ease) both}
+.nudge-close{position:absolute;top:8px;left:8px;width:34px;height:34px;border-radius:50%;
+  display:grid;place-items:center;border:0;background:none;color:var(--muted);font-size:15px;
+  transition:background .2s,color .2s}
+.nudge-close:hover{color:var(--ink);background:var(--close-bg-hover)}
+.nudge-ico{width:46px;height:46px;margin:2px auto 12px;border-radius:50%;display:grid;place-items:center;
+  color:var(--send-fg);background:var(--send-grad),var(--glass-bg,var(--card-bg));border:1px solid var(--send-line)}
+.nudge-ico .ico{width:24px;height:24px}
+.nudge-title{margin:0 0 6px;font-size:17px;font-weight:600;color:var(--ink)}
+.nudge-text{margin:0 0 16px;font-size:13px;line-height:1.45;color:var(--muted)}
+.nudge-go{width:100%;padding:12px 18px;border-radius:14px;font-size:15px;font-weight:600;
+  color:var(--on-accent);background:var(--accent-grad);border:0;box-shadow:var(--accent-glow-sm);
+  transition:transform .16s var(--ease),filter .2s}
+.nudge-go:active{transform:scale(.98)}
+.nudge-go:focus-visible{outline:2px solid var(--accent-line);outline-offset:3px}
+
 /* -------------------------------------------------------------- тост */
 .toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translate(-50%,14px);
   z-index:90;padding:10px 16px;border-radius:13px;font-size:13px;color:var(--ink);
