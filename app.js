@@ -3426,7 +3426,26 @@ let stickersReady = false;
 let stickerAnim = null;        // { anchor, target, closing }
 let stickerFromKeyboard = false;
 let stickerTapKbTop = 0;
-let stickerSwapTimer = 0;
+let stickerIdleTimer = 0;
+let stickerSlideTimer = 0;
+
+/* сторож: пока клавиатура двигается, окно меняется каждый кадр и таймер
+   сбрасывается. Если движение застряло — доводим переход до конца. */
+function bumpStickerIdle() {
+  clearTimeout(stickerIdleTimer);
+  stickerIdleTimer = setTimeout(() => {
+    if (!stickerAnim) return;
+    const body = $('#chat-body');
+    if (!body) return;
+    if (stickerAnim.closing) { finishStickerClose(); return; }
+    const target = stickerAnim.target;
+    stickerAnim = null;
+    body.classList.remove('stickers-anchored');
+    body.style.setProperty('--sticker-h', target + 'px');
+    syncComposerHeight();
+    pinMessagesBottom();
+  }, 1200);
+}
 
 function stickerTargetH() {
   if (kbStored) return kbStored;
@@ -3460,7 +3479,7 @@ function applyStickerSwap() {
     /* клавиатура уехала — панель заняла её место */
     const target = stickerAnim.target;
     stickerAnim = null;
-    clearTimeout(stickerSwapTimer);
+    clearTimeout(stickerIdleTimer);
     body.classList.remove('stickers-anchored');
     body.style.setProperty('--sticker-h', target + 'px');
     syncComposerHeight();
@@ -3474,12 +3493,13 @@ function applyStickerSwap() {
   body.style.setProperty('--sticker-h', gap + 'px');
   syncComposerHeight();
   pinMessagesBottom();
+  bumpStickerIdle();
 }
 
 function startStickerSwap(anchor, target, closing) {
   const body = $('#chat-body');
   if (!body) return;
-  clearTimeout(stickerSwapTimer);
+  clearTimeout(stickerIdleTimer);
   stickerAnim = { anchor, target, closing };
   body.classList.add('stickers-anchored');
   body.classList.remove('stickers-slide');
@@ -3488,22 +3508,11 @@ function startStickerSwap(anchor, target, closing) {
   body.style.setProperty('--sticker-h', gap + 'px');
   syncComposerHeight();
   pinMessagesBottom();
-  /* если клавиатура почему-то не поехала — не оставляем панель висеть */
-  stickerSwapTimer = setTimeout(() => {
-    if (!stickerAnim) return;
-    if (stickerAnim.closing) finishStickerClose();
-    else {
-      const targetH = stickerAnim.target;
-      stickerAnim = null;
-      body.classList.remove('stickers-anchored');
-      body.style.setProperty('--sticker-h', targetH + 'px');
-      syncComposerHeight();
-    }
-  }, 900);
+  bumpStickerIdle();
 }
 
 function finishStickerClose() {
-  clearTimeout(stickerSwapTimer);
+  clearTimeout(stickerIdleTimer);
   stickerAnim = null;
   stickerPanel.hidden = true;
   stickerBtn.setAttribute('aria-expanded', 'false');
@@ -3517,7 +3526,8 @@ function applyStickerLayout() {
   const open = !stickerPanel.hidden;
   body.classList.toggle('stickers-open', open);
   if (!open) {
-    clearTimeout(stickerSwapTimer);
+    clearTimeout(stickerIdleTimer);
+    clearTimeout(stickerSlideTimer);
     stickerAnim = null;
     body.classList.remove('stickers-anchored', 'stickers-slide');
     body.style.removeProperty('--sticker-h');
@@ -3651,8 +3661,8 @@ function openStickers(kbTop) {
     body.style.setProperty('--sticker-h', '0px');
     void body.offsetHeight;
     body.style.setProperty('--sticker-h', target + 'px');
-    clearTimeout(stickerSwapTimer);
-    stickerSwapTimer = setTimeout(() => body.classList.remove('stickers-slide'), 300);
+    clearTimeout(stickerSlideTimer);
+    stickerSlideTimer = setTimeout(() => body.classList.remove('stickers-slide'), 300);
     syncComposerHeight();
     pinMessagesBottom();
   }
