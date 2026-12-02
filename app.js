@@ -3419,11 +3419,40 @@ const stickerBtn = $('#btn-star');
 const stickerPanel = $('#sticker-panel');
 let stickersReady = false;
 
+/* панель снизу: композер и лента поднимаются над её высотой */
+function applyStickerLayout() {
+  const body = $('#chat-body');
+  if (!body) return;
+  const open = !stickerPanel.hidden;
+  if (open) {
+    body.style.setProperty('--sticker-h', Math.round(stickerPanel.getBoundingClientRect().height) + 'px');
+  }
+  body.classList.toggle('stickers-open', open);
+  if (!open) body.style.removeProperty('--sticker-h');
+  syncComposerHeight();
+  const wrap = $('#messages');
+  if (wrap && (open || messagesAtBottom)) {
+    requestAnimationFrame(() => {
+      if (!stickerPanel.hidden || messagesAtBottom) wrap.scrollTop = wrap.scrollHeight;
+    });
+  }
+}
+
 function closeStickers() {
   if (!stickerPanel || stickerPanel.hidden) return;
   stickerPanel.hidden = true;
   stickerBtn.setAttribute('aria-expanded', 'false');
+  applyStickerLayout();
 }
+
+/* клавиатура и стикеры не открываются вместе, как в ТГ */
+$('#msg-input').addEventListener('focus', () => {
+  if (!stickerPanel.hidden) closeStickers();
+});
+
+window.addEventListener('resize', () => {
+  if (!stickerPanel.hidden) applyStickerLayout();
+});
 
 async function loadStickerPanel() {
   if (stickersReady) return;
@@ -3447,6 +3476,7 @@ async function loadStickerPanel() {
     }
     $('#sticker-list').replaceChildren(frag);
     stickersReady = true;
+    if (!stickerPanel.hidden) applyStickerLayout();
   } catch {
     toast('Не удалось загрузить стикеры');
     closeStickers();
@@ -3491,9 +3521,11 @@ stickerBtn.addEventListener('click', async () => {
     return;
   }
   closeAttach();
+  $('#msg-input').blur();
   stickerPanel.hidden = false;
   stickerBtn.setAttribute('aria-expanded', 'true');
   await loadStickerPanel();
+  applyStickerLayout();
 });
 
 $('#sticker-list').addEventListener('click', (e) => {
