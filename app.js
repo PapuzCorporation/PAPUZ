@@ -794,6 +794,7 @@ function showApp() {
   loadNotifications().then((n) => { if (n) scheduleNotifyNudge(); });
   initReadQueue();
   loadChats().catch(() => {});
+  prefetchStickersSoon();
   connectWs();
   connectCallWs();
 }
@@ -3440,7 +3441,6 @@ async function loadStickerPanel() {
       const img = document.createElement('img');
       img.src = `/stickers/${encodeURIComponent(id)}.webp`;
       img.alt = '';
-      img.loading = 'lazy';
       img.draggable = false;
       b.append(img);
       frag.append(b);
@@ -3477,6 +3477,12 @@ async function sendSticker(id) {
   } catch (err) {
     toast(err.message || 'Не удалось отправить стикер');
   }
+}
+
+/* набор маленький — прогреваем в фоне, чтобы панель открывалась без пустых ячеек */
+function prefetchStickersSoon() {
+  if (stickersReady) return;
+  setTimeout(() => { if (!stickersReady) loadStickerPanel(); }, 2500);
 }
 
 stickerBtn.addEventListener('click', async () => {
