@@ -3417,7 +3417,10 @@ $$('#attach-menu button').forEach((b) => b.addEventListener('click', () => {
 
 const stickerBtn = $('#btn-star');
 const stickerPanel = $('#sticker-panel');
+const STICKER_CACHE_KEY = 'papuz-stickers-v1';
 let stickersReady = false;
+let stickersFetched = false;
+let stickersRequest = null;
 
 /* Подмена клавиатуры стикерами, как в ТГ: композер стоит на месте, а
    панель занимает ровно ту высоту, которую клавиатура уже освободила.
@@ -3587,33 +3590,69 @@ $('#msg-input').addEventListener('focus', () => {
   if (!stickerPanel.hidden) stickersToKeyboard();
 });
 
-async function loadStickerPanel() {
-  if (stickersReady) return;
+/* последний удачный манифест держим в localStorage: панель заполняется
+   мгновенно, не дожидаясь сети, а свежий список догружается фоном */
+function stickerCacheRead() {
   try {
-    const res = await fetch('/stickers/manifest.json', { cache: 'no-store' });
-    if (!res.ok) throw new Error('нет манифеста');
-    const data = await res.json();
-    const frag = document.createDocumentFragment();
-    for (const id of data.order || []) {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'sticker-item';
-      b.dataset.sticker = id;
-      b.setAttribute('aria-label', `Стикер ${id}`);
-      const img = document.createElement('img');
-      img.src = `/stickers/${encodeURIComponent(id)}.webp`;
-      img.alt = '';
-      img.draggable = false;
-      b.append(img);
-      frag.append(b);
-    }
-    $('#sticker-list').replaceChildren(frag);
-    stickersReady = true;
-    if (!stickerPanel.hidden) applyStickerLayout();
-  } catch {
-    toast('Не удалось загрузить стикеры');
-    closeStickers();
+    const raw = localStorage.getItem(STICKER_CACHE_KEY);
+    if (!raw) return null;
+    const data = JSON.parse(raw);
+    const order = Array.isArray(data?.order) ? data.order.map(String).filter(Boolean) : [];
+    return order.length ? order : null;
+  } catch { return null; }
+}
+
+function stickerCacheWrite(order) {
+  try { localStorage.setItem(STICKER_CACHE_KEY, JSON.stringify({ order })); } catch {}
+}
+
+function renderStickerList(order) {
+  const frag = document.createDocumentFragment();
+  for (const id of order) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'sticker-item';
+    b.dataset.sticker = id;
+    b.setAttribute('aria-label', `Стикер ${id}`);
+    const img = document.createElement('img');
+    img.src = `/stickers/${encodeURIComponent(id)}.webp`;
+    img.alt = '';
+    img.draggable = false;
+    b.append(img);
+    frag.append(b);
   }
+  $('#sticker-list').replaceChildren(frag);
+  stickersReady = true;
+}
+
+function loadStickerPanel() {
+  if (!stickersReady) {
+    const cached = stickerCacheRead();
+    if (cached) renderStickerList(cached);
+  }
+  if (stickersFetched || stickersRequest) return stickersRequest || Promise.resolve();
+  stickersRequest = (async () => {
+    try {
+      const res = await fetch('/stickers/manifest.json', { cache: 'no-store' });
+      if (!res.ok) throw new Error('нет манифеста');
+      const data = await res.json();
+      const order = Array.isArray(data.order) ? data.order.map(String).filter(Boolean) : [];
+      if (!order.length) throw new Error('пустой манифест');
+      const current = [...$('#sticker-list').querySelectorAll('.sticker-item')].map((b) => b.dataset.sticker);
+      if (!stickersReady || current.join(',') !== order.join(',')) renderStickerList(order);
+      stickerCacheWrite(order);
+      stickersFetched = true;
+      if (!stickerPanel.hidden) applyStickerLayout();
+    } catch {
+      if (!stickersReady) {
+        toast('Не удалось загрузить стикеры');
+        closeStickers();
+      }
+    } finally {
+      stickersRequest = null;
+    }
+  })();
+  return stickersRequest;
 }
 
 async function sendSticker(id) {
@@ -3642,10 +3681,11 @@ async function sendSticker(id) {
   }
 }
 
-/* набор маленький — прогреваем в фоне, чтобы панель открывалась без пустых ячеек */
+/* набор маленький — прогреваем сразу, как только показали приложение;
+   из кэша панель заполняется синхронно, сеть только обновляет список */
 function prefetchStickersSoon() {
-  if (stickersReady) return;
-  setTimeout(() => { if (!stickersReady) loadStickerPanel(); }, 2500);
+  if (stickersReady || stickersFetched || stickersRequest) return;
+  loadStickerPanel();
 }
 
 /* не даём кнопке забрать фокус до click: иначе клавиатура начнёт
