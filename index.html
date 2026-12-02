@@ -34,7 +34,7 @@
 <meta name="twitter:title" content="PAPUZ">
 <meta name="twitter:description" content="Тихий мессенджер для своих">
 <meta name="twitter:image" content="https://papuz.ru/og-image.png">
-<link rel="stylesheet" href="/app.css?v=194">
+<link rel="stylesheet" href="/app.css?v=195">
 <link rel="modulepreload" href="/crypto.js?v=134">
 <link rel="modulepreload" href="/media.js?v=134">
 <script type="application/ld+json">
@@ -307,7 +307,7 @@
             <div class="c-field">
               <span class="c-glow" aria-hidden="true"></span>
               <textarea id="msg-input" rows="1" placeholder="Сообщение" maxlength="12000"></textarea>
-              <button type="button" class="c-star" id="btn-star" aria-label="Звёздочка"></button>
+              <button type="button" class="c-star" id="btn-star" aria-label="Стикеры" title="Стикеры" aria-expanded="false"></button>
             </div>
             <button class="send" type="submit" id="btn-send" aria-label="Записать голосовое" data-mode="mic"></button>
           </form>
@@ -321,6 +321,10 @@
           <button type="button" data-attach="photo"><span class="am-ico" data-icon="photo"></span>Фото</button>
           <button type="button" data-attach="video"><span class="am-ico" data-icon="video"></span>Видео</button>
           <button type="button" data-attach="file"><span class="am-ico" data-icon="file"></span>Файл</button>
+        </div>
+
+        <div class="sticker-panel" id="sticker-panel" hidden>
+          <div class="sticker-list" id="sticker-list"></div>
         </div>
 
         <div class="uploads" id="uploads" hidden></div>
@@ -1015,6 +1019,6 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script src="/twemoji.min.js"></script>
-<script src="/app.js?v=194" type="module"></script>
+<script src="/app.js?v=195" type="module"></script>
 </body>
 </html>

@@ -1389,6 +1389,10 @@ function paintChatLast(last, c, dmPeer) {
     }
     return;
   }
+  if (c.lastMessage.kind === 'sticker') {
+    last.textContent = c.lastMessage.mine ? 'ты: Стикер' : 'Стикер';
+    return;
+  }
   let who = '';
   if (c.type !== 'channel') {
     if (c.lastMessage.mine) who = 'ты: ';
@@ -2727,6 +2731,16 @@ function ticksEl(read) {
   return s;
 }
 
+/* стикер: id лежит в теле сообщения, картинка — статикой */
+function stickerNode(id) {
+  const img = document.createElement('img');
+  img.className = 'sticker-img';
+  img.src = `/stickers/${encodeURIComponent(id)}.webp`;
+  img.alt = 'Стикер';
+  img.draggable = false;
+  return img;
+}
+
 function messageMeta(chatId, m, chat = state.chats.find((c) => c.id === chatId)) {
   const meta = document.createElement('span');
   meta.className = 'meta';
@@ -2793,7 +2807,10 @@ function messageNodes(chatId, list, texts, isChannelChat, seed = {}, animate = t
     if (!animate) el.style.animation = 'none';
     if (!mine) addSenderName(el, chatId, m, chat);
     const media = m.media || [];
-    if (media.length) {
+    if (m.kind === 'sticker' && !media.length) {
+      el.classList.add('sticker-msg');
+      el.append(stickerNode(m.body));
+    } else if (media.length) {
       el.classList.add('has-media');
       if (media.length === 1 && media[0].kind === 'circle' && !texts[idx]) el.classList.add('solo-circle');
       if (!texts[idx] && media.every((x) => x.kind === 'photo' || x.kind === 'video')) el.classList.add('solo-media');
@@ -2984,7 +3001,8 @@ async function appendMessage(chatId, m) {
   const isChannelChat = chat?.type === 'channel';
   if (isChannelChat && isChannelMemberNotice(m)) return;
   const text = await plainOf(chatId, m);
-  if (text) state.preview.set(chatId, text);
+  if (m.kind === 'sticker') state.preview.set(chatId, 'Стикер');
+  else if (text) state.preview.set(chatId, text);
   const media = m.media || [];
   if (media.length && !text) state.preview.set(chatId, MEDIA_LABEL[media[0].kind] || 'Вложение');
   if (chatId !== state.activeId) return;
@@ -3023,7 +3041,10 @@ async function appendMessage(chatId, m) {
   el.className = `msg ${mine ? 'mine' : 'them'}${grouped ? ' same' : ''}`;
   el.dataset.id = String(m.id);
   if (!mine) addSenderName(el, chatId, m, chat);
-  if (media.length) {
+  if (m.kind === 'sticker' && !media.length) {
+    el.classList.add('sticker-msg');
+    el.append(stickerNode(m.body));
+  } else if (media.length) {
     el.classList.add('has-media');
     if (media.length === 1 && media[0].kind === 'circle' && !text) el.classList.add('solo-circle');
     if (!text && media.every((x) => x.kind === 'photo' || x.kind === 'video')) el.classList.add('solo-media');
@@ -3361,6 +3382,7 @@ const uploadsBox = $('#uploads');
 
 attachBtn.addEventListener('click', () => {
   const open = attachMenu.hidden;
+  if (open) closeStickers();
   attachMenu.hidden = !open;
   attachBtn.setAttribute('aria-expanded', String(open));
   setIcon(attachBtn, open ? 'close' : 'attach');
@@ -3388,6 +3410,99 @@ $$('#attach-menu button').forEach((b) => b.addEventListener('click', () => {
   else if (kind === 'voice') startRecording('voice');
   else if (kind === 'circle') startRecording('circle');
 }));
+
+/* --------------------------------------------------------------- стикеры */
+
+const stickerBtn = $('#btn-star');
+const stickerPanel = $('#sticker-panel');
+let stickersReady = false;
+
+function closeStickers() {
+  if (!stickerPanel || stickerPanel.hidden) return;
+  stickerPanel.hidden = true;
+  stickerBtn.setAttribute('aria-expanded', 'false');
+}
+
+async function loadStickerPanel() {
+  if (stickersReady) return;
+  try {
+    const res = await fetch('/stickers/manifest.json', { cache: 'no-store' });
+    if (!res.ok) throw new Error('нет манифеста');
+    const data = await res.json();
+    const frag = document.createDocumentFragment();
+    for (const id of data.order || []) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'sticker-item';
+      b.dataset.sticker = id;
+      b.setAttribute('aria-label', `Стикер ${id}`);
+      const img = document.createElement('img');
+      img.src = `/stickers/${encodeURIComponent(id)}.webp`;
+      img.alt = '';
+      img.loading = 'lazy';
+      img.draggable = false;
+      b.append(img);
+      frag.append(b);
+    }
+    $('#sticker-list').replaceChildren(frag);
+    stickersReady = true;
+  } catch {
+    toast('Не удалось загрузить стикеры');
+    closeStickers();
+  }
+}
+
+async function sendSticker(id) {
+  const chatId = state.activeId;
+  if (!chatId) return toast('Сначала выбери чат');
+  try {
+    const { message } = await api(`/api/chats/${chatId}/messages`, {
+      method: 'POST',
+      body: JSON.stringify({ body: id, kind: 'sticker' }),
+    });
+    normalizeMessage(message);
+    state.preview.set(chatId, 'Стикер');
+    await appendMessage(chatId, message);
+    const chat = state.chats.find((c) => c.id === chatId);
+    if (chat) {
+      chat.lastMessage = {
+        id: message.id, body: message.body, at: message.at,
+        mine: true, kind: 'sticker', media: null,
+      };
+      state.chats = [chat, ...state.chats.filter((c) => c.id !== chatId)].filter(Boolean);
+      scheduleRenderChats();
+    }
+    navigator.vibrate?.(8);
+  } catch (err) {
+    toast(err.message || 'Не удалось отправить стикер');
+  }
+}
+
+stickerBtn.addEventListener('click', async () => {
+  if (!stickerPanel.hidden) {
+    closeStickers();
+    return;
+  }
+  closeAttach();
+  stickerPanel.hidden = false;
+  stickerBtn.setAttribute('aria-expanded', 'true');
+  await loadStickerPanel();
+});
+
+$('#sticker-list').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-sticker]');
+  if (b) sendSticker(b.dataset.sticker);
+});
+
+document.addEventListener('click', (e) => {
+  if (stickerPanel.hidden) return;
+  if (stickerPanel.contains(e.target) || stickerBtn.contains(e.target)) return;
+  closeStickers();
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !stickerPanel.hidden) closeStickers();
+});
 
 function uploadRow(label) {
   uploadsBox.hidden = false;
@@ -5557,7 +5672,7 @@ function connectWs() {
         /* служебные сообщения о составе канала не трогают превью и не поднимают чат */
         if (chat.type === 'channel' && isChannelMemberNotice(m)) return;
         chat.lastMessage = {
-          id: m.id, body: m.body, at: m.at, mine: isMine(m),
+          id: m.id, body: m.body, at: m.at, mine: isMine(m), kind: m.kind,
           media: m.media?.[0]?.kind || null,
         };
         if ((m.chatId !== state.activeId || document.hidden) && !isMine(m)) chat.unread = (chat.unread || 0) + 1;
