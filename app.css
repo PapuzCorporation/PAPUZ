@@ -674,14 +674,23 @@ html[data-theme="sakura"] .snow i b{--snow-ink:#bcd8e6;--snow-glow:rgba(110,145,
 html .sticker-panel{
   position:absolute;left:0;right:0;bottom:0;z-index:3;
   width:auto;max-width:none;box-sizing:border-box;
-  padding:10px 10px calc(10px + env(safe-area-inset-bottom));
+  padding:0;overflow:hidden;
   border-radius:18px 18px 0 0;
   background:var(--bg);
   border:0;border-top:1px solid var(--line-strong);
   box-shadow:0 -14px 34px -22px rgba(0,0,0,.55);
-  animation:stickerUp .22s var(--ease) both;
 }
 @keyframes stickerUp{from{transform:translateY(100%)}to{transform:none}}
+/* высоту панели задаёт JS: при подмене клавиатуры она равна тому, на
+   сколько клавиатура уже уехала, поэтому композер не двигается */
+html #chat-body.stickers-open .sticker-panel{height:var(--sticker-h,0px)}
+/* выезд снизу — только когда клавиатуры не было; при подмене панель
+   растёт вместе с уезжающей клавиатурой без отдельной анимации */
+html #chat-body.stickers-slide .sticker-panel{animation:stickerUp .22s var(--ease) both}
+html #chat-body.stickers-anchored .composer,
+html #chat-body.stickers-anchored .ch-sub{transition:none}
+html #chat-body.stickers-slide .composer,
+html #chat-body.stickers-slide .ch-sub{transition:bottom .24s var(--ease)}
 html #chat-body.stickers-open .composer,
 html #chat-body.stickers-open .ch-sub{bottom:var(--sticker-h,0px)}
 html #chat-body.stickers-open .composer{padding-bottom:8px}
@@ -699,7 +708,8 @@ html #chat-body.stickers-open.typing-on .messages{
 html #chat-body.stickers-open .attach-menu{bottom:calc(var(--composer-h,68px) + var(--sticker-h,0px) + 12px)}
 html #chat-body.stickers-open .uploads{bottom:calc(var(--composer-h,68px) + var(--sticker-h,0px) + 10px)}
 .sticker-list{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;
-  max-width:520px;margin:0 auto;
+  max-width:520px;margin:0 auto;box-sizing:border-box;
+  padding:10px 10px calc(10px + env(safe-area-inset-bottom));
   max-height:min(46vh,320px);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
 .sticker-item{aspect-ratio:1;min-width:0;min-height:0;border:0;padding:5px;border-radius:14px;background:none;
   display:grid;place-items:center;transition:background .16s var(--ease),transform .16s var(--ease)}

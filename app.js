@@ -3419,16 +3419,114 @@ const stickerBtn = $('#btn-star');
 const stickerPanel = $('#sticker-panel');
 let stickersReady = false;
 
+/* Подмена клавиатуры стикерами, как в ТГ: композер стоит на месте, а
+   панель занимает ровно ту высоту, которую клавиатура уже освободила.
+   Двигает её сама клавиатура (resizes-content), мы пересчитываем высоту
+   на каждом кадре, поэтому нет ни прыжка, ни задержки. */
+let stickerAnim = null;        // { anchor, target, closing }
+let stickerFromKeyboard = false;
+let stickerTapKbTop = 0;
+let stickerSwapTimer = 0;
+
+function stickerTargetH() {
+  if (kbStored) return kbStored;
+  const appH = appViewportH();
+  return Math.round(Math.min(Math.max(appH * 0.4, 260), 380));
+}
+
+function pinMessagesBottom() {
+  if (!messagesAtBottom) return;
+  const wrap = $('#messages');
+  if (!wrap) return;
+  requestAnimationFrame(() => { wrap.scrollTop = wrap.scrollHeight; });
+}
+
+function applyStickerSwap() {
+  if (!stickerAnim) return;
+  const body = $('#chat-body');
+  if (!body) return;
+  const appH = appViewportH();
+
+  /* клавиатура снова поехала вверх, хотя панель ещё открывалась */
+  if (!stickerAnim.closing && appH < stickerAnim.anchor) {
+    stickerAnim.closing = true;
+    stickerAnim.target = 0;
+  }
+  if (stickerAnim.closing && appH < stickerAnim.anchor) stickerAnim.anchor = appH;
+
+  const gap = Math.max(0, Math.round(appH - stickerAnim.anchor));
+
+  if (!stickerAnim.closing && gap >= stickerAnim.target - 1) {
+    /* клавиатура уехала — панель заняла её место */
+    const target = stickerAnim.target;
+    stickerAnim = null;
+    clearTimeout(stickerSwapTimer);
+    body.classList.remove('stickers-anchored');
+    body.style.setProperty('--sticker-h', target + 'px');
+    syncComposerHeight();
+    pinMessagesBottom();
+    return;
+  }
+  if (stickerAnim.closing && gap <= 1) {
+    finishStickerClose();
+    return;
+  }
+  body.style.setProperty('--sticker-h', gap + 'px');
+  syncComposerHeight();
+  pinMessagesBottom();
+}
+
+function startStickerSwap(anchor, target, closing) {
+  const body = $('#chat-body');
+  if (!body) return;
+  clearTimeout(stickerSwapTimer);
+  stickerAnim = { anchor, target, closing };
+  body.classList.add('stickers-anchored');
+  body.classList.remove('stickers-slide');
+  const appH = appViewportH();
+  const gap = closing ? Math.max(0, Math.round(appH - anchor)) : 0;
+  body.style.setProperty('--sticker-h', gap + 'px');
+  syncComposerHeight();
+  pinMessagesBottom();
+  /* если клавиатура почему-то не поехала — не оставляем панель висеть */
+  stickerSwapTimer = setTimeout(() => {
+    if (!stickerAnim) return;
+    if (stickerAnim.closing) finishStickerClose();
+    else {
+      const targetH = stickerAnim.target;
+      stickerAnim = null;
+      body.classList.remove('stickers-anchored');
+      body.style.setProperty('--sticker-h', targetH + 'px');
+      syncComposerHeight();
+    }
+  }, 900);
+}
+
+function finishStickerClose() {
+  clearTimeout(stickerSwapTimer);
+  stickerAnim = null;
+  stickerPanel.hidden = true;
+  stickerBtn.setAttribute('aria-expanded', 'false');
+  applyStickerLayout();
+}
+
 /* панель снизу: композер и лента поднимаются над её высотой */
 function applyStickerLayout() {
   const body = $('#chat-body');
   if (!body) return;
   const open = !stickerPanel.hidden;
-  if (open) {
-    body.style.setProperty('--sticker-h', Math.round(stickerPanel.getBoundingClientRect().height) + 'px');
-  }
   body.classList.toggle('stickers-open', open);
-  if (!open) body.style.removeProperty('--sticker-h');
+  if (!open) {
+    clearTimeout(stickerSwapTimer);
+    stickerAnim = null;
+    body.classList.remove('stickers-anchored', 'stickers-slide');
+    body.style.removeProperty('--sticker-h');
+  } else if (!stickerAnim) {
+    /* высоту уже задал openStickers; здесь только страховка */
+    if (!parseFloat(body.style.getPropertyValue('--sticker-h'))) {
+      body.style.setProperty('--sticker-h', stickerTargetH() + 'px');
+    }
+  }
   syncComposerHeight();
   const wrap = $('#messages');
   if (wrap && (open || messagesAtBottom)) {
@@ -3440,18 +3538,28 @@ function applyStickerLayout() {
 
 function closeStickers() {
   if (!stickerPanel || stickerPanel.hidden) return;
+  stickerFromKeyboard = false;
   stickerPanel.hidden = true;
   stickerBtn.setAttribute('aria-expanded', 'false');
   applyStickerLayout();
 }
 
-/* клавиатура и стикеры не открываются вместе, как в ТГ */
-$('#msg-input').addEventListener('focus', () => {
-  if (!stickerPanel.hidden) closeStickers();
-});
+/* возвращаем клавиатуру тем же движением: панель сжимается, композер
+   остаётся на её верхней кромке */
+function stickersToKeyboard() {
+  if (!stickerPanel || stickerPanel.hidden) return;
+  if (stickerAnim) return;
+  const body = $('#chat-body');
+  if (!body) return;
+  const appH = appViewportH();
+  const lift = parseFloat(body.style.getPropertyValue('--sticker-h')) || 0;
+  startStickerSwap(Math.max(0, Math.round(appH - lift)), 0, true);
+}
 
-window.addEventListener('resize', () => {
-  if (!stickerPanel.hidden) applyStickerLayout();
+/* клавиатура и стикеры не открываются вместе, как в ТГ: фокус в поле
+   плавно убирает панель и возвращает клавиатуру */
+$('#msg-input').addEventListener('focus', () => {
+  if (!stickerPanel.hidden) stickersToKeyboard();
 });
 
 async function loadStickerPanel() {
@@ -3515,17 +3623,55 @@ function prefetchStickersSoon() {
   setTimeout(() => { if (!stickersReady) loadStickerPanel(); }, 2500);
 }
 
+/* запоминаем верх клавиатуры до blur — иначе к моменту click она уже
+   начнёт уезжать и панель встанет не на её место */
+stickerBtn.addEventListener('pointerdown', () => {
+  stickerTapKbTop = kbVisible ? kbTopY : 0;
+  setTimeout(() => { stickerTapKbTop = 0; }, 1200);
+});
+
+function openStickers(kbTop) {
+  const body = $('#chat-body');
+  if (!body) return;
+  closeAttach();
+  stickerFromKeyboard = kbTop > 0;
+  const target = stickerFromKeyboard ? (kbSize || stickerTargetH()) : stickerTargetH();
+  stickerPanel.hidden = false;
+  stickerBtn.setAttribute('aria-expanded', 'true');
+  body.classList.add('stickers-open');
+  if (stickerFromKeyboard) {
+    /* панель стартует с нулевой высоты и растёт вместе с уезжающей
+       клавиатурой; композер остаётся на её верхней кромке */
+    $('#msg-input').blur();
+    startStickerSwap(kbTop, target, false);
+  } else {
+    /* клавиатуры нет — панель выезжает снизу, композер едет за ней */
+    body.classList.remove('stickers-anchored');
+    body.classList.add('stickers-slide');
+    body.style.setProperty('--sticker-h', '0px');
+    void body.offsetHeight;
+    body.style.setProperty('--sticker-h', target + 'px');
+    clearTimeout(stickerSwapTimer);
+    stickerSwapTimer = setTimeout(() => body.classList.remove('stickers-slide'), 300);
+    syncComposerHeight();
+    pinMessagesBottom();
+  }
+}
+
 stickerBtn.addEventListener('click', async () => {
   if (!stickerPanel.hidden) {
+    if (stickerFromKeyboard) {
+      /* звезда возвращает клавиатуру; focus сам запустит плавный обмен */
+      $('#msg-input').focus();
+      return;
+    }
     closeStickers();
     return;
   }
-  closeAttach();
-  $('#msg-input').blur();
-  stickerPanel.hidden = false;
-  stickerBtn.setAttribute('aria-expanded', 'true');
+  const kbTop = stickerTapKbTop || (kbVisible ? kbTopY : 0);
+  stickerTapKbTop = 0;
+  openStickers(kbTop);
   await loadStickerPanel();
-  applyStickerLayout();
 });
 
 $('#sticker-list').addEventListener('click', (e) => {
@@ -7174,6 +7320,32 @@ watchEmoji();
 /* В мобильных браузерах адресная строка то прячется, то появляется, и
    нижняя панель ввода уезжает за край. Держим каркас ровно по видимой
    области (visualViewport), а не по layout viewport. */
+/* Клавиатура: когда она открыта, видимая высота уменьшается. Запоминаем
+   её верх (там стоит композер) и высоту — панель стикеров должна встать
+   ровно на её место и той же высоты. */
+let kbVisible = false;
+let kbTopY = 0;
+let kbSize = 0;
+let fullViewportH = 0;
+let kbStored = 0;
+let kbStoreTimer = 0;
+try {
+  const saved = parseInt(localStorage.getItem('papuz-kb-height') || '', 10);
+  if (saved >= 160 && saved <= 620) kbStored = saved;
+} catch {}
+
+function isTextFieldFocused() {
+  const el = document.activeElement;
+  if (!el) return false;
+  if (el.tagName === 'TEXTAREA') return true;
+  return el.tagName === 'INPUT' && el.type !== 'file';
+}
+
+function appViewportH() {
+  const vv = window.visualViewport;
+  return Math.round(vv ? vv.height : window.innerHeight);
+}
+
 function syncViewportBox() {
   const vv = window.visualViewport;
   /* при сильном зуме не сжимаем интерфейс — даём браузеру приблизить страницу */
@@ -7188,8 +7360,33 @@ function syncViewportBox() {
   const stamp = `${top}:${height}`;
   if (root.dataset.viewport === stamp) return;
   root.dataset.viewport = stamp;
+
+  /* высота окна без клавиатуры: пока поле не в фокусе и не идёт
+     подмена клавиатуры на стикеры, доверяем текущей высоте */
+  const focused = isTextFieldFocused();
+  if (!fullViewportH) fullViewportH = height;
+  if (!kbVisible && !focused && !stickerAnim) fullViewportH = height;
+
+  if (focused && fullViewportH - height > 100) {
+    /* клавиатура открыта: верх = текущая видимая высота */
+    kbVisible = true;
+    kbTopY = height;
+    kbSize = fullViewportH - height;
+    clearTimeout(kbStoreTimer);
+    kbStoreTimer = setTimeout(() => {
+      if (!kbVisible || Math.abs(kbSize - kbStored) < 4) return;
+      kbStored = kbSize;
+      try { localStorage.setItem('papuz-kb-height', String(kbStored)); } catch {}
+    }, 160);
+  } else if (height >= fullViewportH - 40) {
+    kbVisible = false;
+  }
+
   root.style.setProperty('--app-top', top + 'px');
   root.style.setProperty('--app-h', height + 'px');
+
+  /* клавиатура уезжает/приезжает — тянем за ней панель стикеров */
+  if (stickerAnim) applyStickerSwap();
 }
 let viewportRaf = 0;
 function queueViewportSync() {
