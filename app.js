@@ -6963,8 +6963,8 @@ const EMOJI_OPTS = {
   callback(icon, opts) {
     const key = String(icon).replace(/-fe0f/g, '');
     if (window.SENSA_EMOJI?.has(key)) return `/emoji/sensa/${key}.svg`;
-    const folder = opts.folder ? `${opts.folder}/` : '';
-    return `${opts.base}${folder}${icon}${opts.ext}`;
+    const folder = opts.folder || opts.size;
+    return `${opts.base}${folder ? `${folder}/` : ''}${icon}${opts.ext}`;
   },
 };
 
