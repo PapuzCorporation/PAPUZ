@@ -3500,6 +3500,10 @@ img.emoji{
   width:1.15em;height:1.15em;margin:0 .04em;vertical-align:-.19em;
   display:inline-block;pointer-events:none;
 }
+/* Sensa чуть крупнее: в SVG есть поля, иначе эмодзи выглядят мелкими */
+img.emoji[src^="/emoji/sensa/"]{
+  width:1.35em;height:1.35em;margin:0 .02em;vertical-align:-.24em;
+}
 
 /* ------------------------------------ композер плывёт над лентой
    Сообщения прокручиваются под панелью ввода. Настоящий backdrop-filter
