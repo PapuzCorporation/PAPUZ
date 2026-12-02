@@ -54,9 +54,11 @@ async function api(path, opts = {}) {
     throw new Error('unauthorized');
   }
   const data = res.headers.get('content-type')?.includes('json') ? await res.json() : null;
+  const remaining = res.headers.get('x-attempts-remaining');
   if (!res.ok) {
     const err = new Error(data?.error || 'Ошибка сети');
     err.status = res.status;
+    if (remaining !== null) err.remaining = Number(remaining);
     throw err;
   }
   return data;
@@ -691,6 +693,7 @@ function showAuth() {
   $('#auth').hidden = false;
   $('#auth-form').reset();
   $('#auth-error').classList.remove('show');
+  setAuthAttempts(null);
   resetCalls();
   if (state.ws) { state.ws.close(); state.ws = null; }
 }
@@ -956,6 +959,25 @@ function setAuthMode(mode) {
     ? 'Пароль от 8 символов. Из него выводится ключ шифрования — потеряешь пароль, потеряешь историю.'
     : 'С возвращением. Пароль расшифрует твои ключи на этом устройстве.';
   $('#auth-error').classList.remove('show');
+  setAuthAttempts(null);
+}
+
+/* остаток попыток показываем только когда их 3 и меньше */
+function setAuthAttempts(remaining) {
+  const el = $('#auth-attempts');
+  if (!el) return;
+  if (remaining === null || remaining === undefined || Number(remaining) > 3) {
+    el.hidden = true;
+    el.classList.remove('show');
+    el.textContent = '';
+    return;
+  }
+  const n = Math.max(0, Number(remaining) || 0);
+  el.textContent = n > 0
+    ? `Осталось попыток: ${n}`
+    : 'Попытки закончились. Попробуй позже.';
+  el.hidden = false;
+  el.classList.add('show');
 }
 
 $('#f-eye').addEventListener('click', () => {
@@ -1024,6 +1046,7 @@ $('#auth-form').addEventListener('submit', async (e) => {
     showApp();
     resumeRouteAfterAuth();
   } catch (e2) {
+    if (e2.remaining !== undefined) setAuthAttempts(e2.remaining);
     err.textContent = e2.message === 'unauthorized'
       ? 'Неверный ник или пароль'
       : (e2.name === 'OperationError' || /decrypt/i.test(e2.message)
