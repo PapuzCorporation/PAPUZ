@@ -3639,10 +3639,10 @@ function openStickers(kbTop) {
   stickerPanel.hidden = false;
   stickerBtn.setAttribute('aria-expanded', 'true');
   body.classList.add('stickers-open');
+  $('#msg-input').blur();
   if (stickerFromKeyboard) {
     /* панель стартует с нулевой высоты и растёт вместе с уезжающей
        клавиатурой; композер остаётся на её верхней кромке */
-    $('#msg-input').blur();
     startStickerSwap(kbTop, target, false);
   } else {
     /* клавиатуры нет — панель выезжает снизу, композер едет за ней */
