@@ -51,7 +51,10 @@ async function api(path, opts = {}) {
   if (res.status === 401) {
     state.me = null;
     if (!skipAuthRedirect) showAuth();
-    throw new Error('unauthorized');
+    const err = new Error('unauthorized');
+    const left = res.headers.get('x-attempts-remaining');
+    if (left !== null) err.remaining = Number(left);
+    throw err;
   }
   const data = res.headers.get('content-type')?.includes('json') ? await res.json() : null;
   const remaining = res.headers.get('x-attempts-remaining');
