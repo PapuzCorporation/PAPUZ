@@ -6959,13 +6959,6 @@ const EMOJI_OPTS = {
   ext: '.svg',
   className: 'emoji',
   attributes: () => ({ draggable: 'false' }),
-  /* Sensa Emoji (MIT) для стандартного набора, остальное — Twemoji */
-  callback(icon, opts) {
-    const key = String(icon).replace(/-fe0f/g, '');
-    if (window.SENSA_EMOJI?.has(key)) return `/emoji/sensa/${key}.svg`;
-    const folder = opts.folder || opts.size;
-    return `${opts.base}${folder ? `${folder}/` : ''}${icon}${opts.ext}`;
-  },
 };
 
 function paintEmoji(root) {
