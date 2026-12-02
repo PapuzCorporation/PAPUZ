@@ -5257,6 +5257,9 @@ document.addEventListener('scroll', () => reportActivity(), { capture: true, pas
 document.addEventListener('visibilitychange', () => { if (!document.hidden) reportActivity(true); });
 window.addEventListener('focus', () => reportActivity(true));
 
+/* сигналы звонка, которые сервер присылает без префикса call- */
+const CALL_INBOUND_TYPES = new Set(['sdp', 'ice', 'cam']);
+
 function connectWs() {
   if (state.ws && (state.ws.readyState === 0 || state.ws.readyState === 1)) return;
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
@@ -5273,6 +5276,8 @@ function connectWs() {
     if (reconnect) loadChats().catch(() => {});
     /* связь вернулась — досылаем всё, что не успело дойти */
     flushAllReads(true);
+    /* если звонок шёл через этот сокет, сообщаем серверу, что мы снова тут */
+    if (call.id && call.state !== 'idle') sendCall({ type: 'rejoin', callId: call.id });
     if (state.activeId) markRead(state.activeId);
   });
 
@@ -5282,7 +5287,7 @@ function connectWs() {
 
     /* звонковый сокет мог не подняться (вкладка в фоне) — сигналы звонка
        приходят обычным сокетом и обрабатываются тем же кодом */
-    if (typeof msg.type === 'string' && msg.type.startsWith('call-')) {
+    if (typeof msg.type === 'string' && (msg.type.startsWith('call-') || CALL_INBOUND_TYPES.has(msg.type))) {
       onCallSignal({ data: ev.data });
       return;
     }
