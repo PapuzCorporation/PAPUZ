@@ -3504,10 +3504,23 @@ function startStickerSwap(anchor, target, closing) {
   body.classList.add('stickers-anchored');
   body.classList.remove('stickers-slide');
   const appH = appViewportH();
-  const gap = closing ? Math.max(0, Math.round(appH - anchor)) : 0;
+  /* пока палец лежал на звезде, браузер уже мог снять фокус и клавиатура
+     успела чуть уехать. Не обнуляем этот зазор, иначе композер на один
+     кадр проваливается вниз вместе с окном. */
+  let gap = Math.max(0, Math.round(appH - anchor));
+  if (!closing) gap = Math.min(gap, target);
   body.style.setProperty('--sticker-h', gap + 'px');
   syncComposerHeight();
   pinMessagesBottom();
+  if (!closing && gap >= target - 1) {
+    /* клавиатура успела уехать до клика — панель сразу в конечной позе */
+    stickerAnim = null;
+    body.classList.remove('stickers-anchored');
+    body.style.setProperty('--sticker-h', target + 'px');
+    syncComposerHeight();
+    pinMessagesBottom();
+    return;
+  }
   bumpStickerIdle();
 }
 
@@ -3632,6 +3645,11 @@ function prefetchStickersSoon() {
   if (stickersReady) return;
   setTimeout(() => { if (!stickersReady) loadStickerPanel(); }, 2500);
 }
+
+/* не даём кнопке забрать фокус до click: иначе клавиатура начнёт
+   уезжать ещё до того, как композер встанет на её верх, и на кадр
+   провалится вниз. blur делаем сами в openStickers, уже после якоря. */
+stickerBtn.addEventListener('mousedown', (e) => e.preventDefault());
 
 /* запоминаем верх клавиатуры до blur — иначе к моменту click она уже
    начнёт уезжать и панель встанет не на её место */
