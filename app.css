@@ -2007,7 +2007,7 @@ body.rec-voice .composer{opacity:0;pointer-events:none}
   .app{padding:0;margin-top:var(--app-top,0)}
   .shell{grid-template-columns:minmax(0,1fr);border-radius:0;gap:0;border:0;width:100%;max-width:100%}
   .side{border-right:0;width:100%;max-width:100%;overflow-x:clip}
-  .chat{position:fixed;top:var(--app-top,0);left:0;right:0;height:100%;height:100dvh;height:-moz-available;height:var(--app-h,100dvh);
+  .chat{position:fixed;top:var(--app-top,0);left:0;right:0;height:100%;height:100dvh;height:-moz-available;height:var(--chat-h,var(--app-h,100dvh));
     z-index:30;background:var(--chat-mobile-bg);content-visibility:auto;contain-intrinsic-size:auto 100dvh;
     transform:translateX(100%);transition:transform .34s var(--ease)}
   .shell.chat-open .chat{transform:none;content-visibility:visible}
@@ -2023,15 +2023,16 @@ body.rec-voice .composer{opacity:0;pointer-events:none}
    поднять целиком над композером. ---- */
 html .chat-scroll{display:block}
 html .chat-scroll > .messages{position:absolute;inset:0;
-  padding-bottom:calc(var(--composer-h,68px) + 12px);
-  scroll-padding-bottom:calc(var(--composer-h,68px) + 12px)}
-html #chat-body.typing-on .messages{padding-bottom:calc(var(--composer-h,68px) + 30px);
-  scroll-padding-bottom:calc(var(--composer-h,68px) + 30px)}
-html .composer{position:absolute;left:0;right:0;bottom:0;z-index:2}
-html .typing{position:absolute;left:0;right:0;bottom:var(--composer-h,68px);z-index:2}
-html .ch-sub{position:absolute;left:0;right:0;bottom:0;z-index:2}
-html .attach-menu{bottom:calc(var(--composer-h,68px) + 12px)}
-html .uploads{bottom:calc(var(--composer-h,68px) + 10px)}
+  padding-bottom:calc(var(--composer-h,68px) + 12px + var(--kb-lift,0px));
+  scroll-padding-bottom:calc(var(--composer-h,68px) + 12px + var(--kb-lift,0px))}
+html #chat-body.typing-on .messages{padding-bottom:calc(var(--composer-h,68px) + 30px + var(--kb-lift,0px));
+  scroll-padding-bottom:calc(var(--composer-h,68px) + 30px + var(--kb-lift,0px))}
+html .composer{position:absolute;left:0;right:0;bottom:var(--kb-lift,0px);z-index:2}
+html .typing{position:absolute;left:0;right:0;bottom:calc(var(--composer-h,68px) + var(--kb-lift,0px));z-index:2}
+html .ch-sub{position:absolute;left:0;right:0;bottom:var(--kb-lift,0px);z-index:2}
+html .glass-strip{bottom:var(--kb-lift,0px)}
+html .attach-menu{bottom:calc(var(--composer-h,68px) + 12px + var(--kb-lift,0px))}
+html .uploads{bottom:calc(var(--composer-h,68px) + 10px + var(--kb-lift,0px))}
 
 /* Gecko рисует классический скроллбар и отнимает 8–12 px ширины у
    контента: пилюля и карточки съезжают вбок. На телефоне полосы не

@@ -3506,6 +3506,15 @@ function applyStickerSwap() {
   if (!body) return;
   const appH = appViewportH();
 
+  /* возврат к клавиатуре: панель уже стоит на её месте, клавиатура
+     поднимается поверх неё. Композер не двигаем, панель не сжимаем —
+     когда клавиатура дошла до её верхней кромки, просто убираем панель. */
+  if (stickerAnim.keep) {
+    if (appH <= stickerAnim.anchor + 2) { finishStickerClose(); return; }
+    bumpStickerIdle();
+    return;
+  }
+
   /* клавиатура снова поехала вверх, хотя панель ещё открывалась */
   if (!stickerAnim.closing && appH < stickerAnim.anchor) {
     stickerAnim.closing = true;
@@ -3580,7 +3589,12 @@ function finishStickerClose() {
 function applyStickerLayout() {
   const body = $('#chat-body');
   if (!body) return;
+  const wrap = $('#messages');
   const open = !stickerPanel.hidden;
+  /* закрытие убирает отступ панели — если лента стояла у низа, браузер
+     подрежет прокрутку на высоту панели, и низ «уедет». Возвращаем низ
+     сразу, в том же задании, до события scroll. */
+  const stick = messagesAtBottom;
   body.classList.toggle('stickers-open', open);
   if (!open) {
     clearTimeout(stickerIdleTimer);
@@ -3595,7 +3609,13 @@ function applyStickerLayout() {
     }
   }
   syncComposerHeight();
-  const wrap = $('#messages');
+  /* панель закрылась — если клавиатура уже стоит на месте, композер
+     должен остаться на её верхней кромке, а не упасть под неё */
+  updateKbLift(appViewportH(), isTextFieldFocused());
+  if (wrap && !open && stick) {
+    messagesAtBottom = true;
+    wrap.scrollTop = wrap.scrollHeight;
+  }
   if (wrap && (open || messagesAtBottom)) {
     requestAnimationFrame(() => {
       if (!stickerPanel.hidden || messagesAtBottom) wrap.scrollTop = wrap.scrollHeight;
@@ -3613,20 +3633,25 @@ function closeStickers() {
   applyStickerLayout();
 }
 
-/* возвращаем клавиатуру тем же движением: панель сжимается, композер
-   остаётся на её верхней кромке */
+/* возвращаем клавиатуру: панель остаётся на месте, клавиатура поднимается
+   поверх неё, а композер не двигается. Когда клавиатура дошла до верхней
+   кромки панели, панель убираем — подмена без прыжка и без пустого кадра. */
 function stickersToKeyboard() {
   if (!stickerPanel || stickerPanel.hidden) return;
   stickerOpenToken++;
   if (stickerAnim) return;
   const body = $('#chat-body');
   if (!body) return;
-  /* берём высоту каркаса, а не видимой области: при возврате клавиатуры
-     каркас ещё может быть растянут на всю высоту */
-  const appBox = $('#app');
-  const appH = appBox ? Math.round(appBox.getBoundingClientRect().height) : appViewportH();
-  const lift = parseFloat(body.style.getPropertyValue('--sticker-h')) || 0;
-  startStickerSwap(Math.max(0, appH - lift), 0, true);
+  const fullH = fullViewportH || appViewportH();
+  const lift = parseFloat(body.style.getPropertyValue('--sticker-h')) || stickerTargetH();
+  clearTimeout(stickerIdleTimer);
+  stickerAnim = { anchor: Math.max(0, fullH - lift), target: 0, closing: true, keep: true };
+  body.classList.add('stickers-anchored');
+  body.classList.remove('stickers-slide');
+  body.style.setProperty('--sticker-h', lift + 'px');
+  syncComposerHeight();
+  pinMessagesBottom();
+  bumpStickerIdle();
 }
 
 /* клавиатура и стикеры не открываются вместе, как в ТГ: фокус в поле
@@ -3755,6 +3780,11 @@ function openStickers(kbTop) {
   closeAttach();
   stickerFromKeyboard = kbTop > 0;
   const target = stickerFromKeyboard ? (kbSize || stickerTargetH()) : stickerTargetH();
+  /* высоту панели задаём ДО класса stickers-open: от неё зависит нижний
+     отступ ленты. Иначе на один кадр отступ падает до нуля, и браузер
+     подрезает прокрутку ровно на высоту клавиатуры — лента уезжает вверх
+     от низа, хотя панель потом встаёт на место. */
+  body.style.setProperty('--sticker-h', (stickerFromKeyboard ? target : 0) + 'px');
   stickerPanel.hidden = false;
   stickerBtn.setAttribute('aria-expanded', 'true');
   body.classList.add('stickers-open');
@@ -7466,17 +7496,26 @@ watchEmoji();
 /* ------------------------------------------------------ размер окна */
 
 /* В мобильных браузерах адресная строка то прячется, то появляется, и
-   нижняя панель ввода уезжает за край. Держим каркас ровно по видимой
+   нижняя панель ввода уезжает за край. Держим каркас по видимой
    области (visualViewport), а не по layout viewport. */
-/* Клавиатура: когда она открыта, видимая высота уменьшается. Запоминаем
-   её верх (там стоит композер) и высоту — панель стикеров должна встать
-   ровно на её место и той же высоты. */
+/* Клавиатура: когда она открыта, видимая высота уменьшается. Каркас при
+   этом НЕ сжимаем: клавиатура рисуется поверх страницы, и под ней уже
+   должен быть готовый чат. Иначе при закрытии клавиатуры на несколько
+   кадров обнажается чёрная полоса под композером. Вместо высоты каркаса
+   поднимаем нижнюю панель отдельной переменной --kb-lift. */
 let kbVisible = false;
 let kbTopY = 0;
 let kbSize = 0;
 let fullViewportH = 0;
 let kbStored = 0;
 let kbStoreTimer = 0;
+let kbLift = 0;
+let kbClosing = false;
+let kbCloseRaf = 0;
+let kbCloseTimer = 0;
+let kbCloseFrom = 0;
+let kbCloseStart = 0;
+const KB_CLOSE_MS = 200;
 try {
   const saved = parseInt(localStorage.getItem('papuz-kb-height') || '', 10);
   if (saved >= 160 && saved <= 620) kbStored = saved;
@@ -7494,6 +7533,74 @@ function appViewportH() {
   return Math.round(vv ? vv.height : window.innerHeight);
 }
 
+function setKbLift(value) {
+  const next = Math.max(0, Math.round(value * 10) / 10);
+  if (Math.abs(next - kbLift) < 0.5) return;
+  kbLift = next;
+  document.documentElement.style.setProperty('--kb-lift', next + 'px');
+  /* лента тянется за композером: иначе при открытии клавиатуры
+     последнее сообщение остаётся под ней, а при закрытии — высоко над
+     композером */
+  pinMessagesBottom();
+}
+
+function cancelKbClose() {
+  if (!kbClosing) return;
+  kbClosing = false;
+  cancelAnimationFrame(kbCloseRaf);
+  clearTimeout(kbCloseTimer);
+}
+
+/* клавиатуру закрыли, а visualViewport ещё не пересчитался: опускаем
+   композер сами, чтобы он не прыгнул вниз в конце анимации */
+function startKbClose() {
+  if (!kbVisible || kbClosing) return;
+  if (stickerRevealH || stickerAnim || !stickerPanel.hidden) return;
+  const lift = Math.max(0, fullViewportH - appViewportH());
+  if (lift < 60) return;
+  kbClosing = true;
+  kbCloseFrom = kbLift || lift;
+  kbCloseStart = performance.now();
+  cancelAnimationFrame(kbCloseRaf);
+  const tick = (now) => {
+    if (!kbClosing) return;
+    const p = Math.min(1, (now - kbCloseStart) / KB_CLOSE_MS);
+    const ease = 1 - Math.pow(1 - p, 3);
+    const real = Math.max(0, fullViewportH - appViewportH());
+    const next = Math.min(kbCloseFrom * (1 - ease), real);
+    setKbLift(next);
+    if (p >= 1 || next <= 0.5) { finishKbClose(); return; }
+    kbCloseRaf = requestAnimationFrame(tick);
+  };
+  kbCloseRaf = requestAnimationFrame(tick);
+  clearTimeout(kbCloseTimer);
+  kbCloseTimer = setTimeout(finishKbClose, 900);
+}
+
+function finishKbClose() {
+  if (!kbClosing) return;
+  kbClosing = false;
+  cancelAnimationFrame(kbCloseRaf);
+  clearTimeout(kbCloseTimer);
+  const h = appViewportH();
+  if (isTextFieldFocused() && fullViewportH - h > 100) setKbLift(fullViewportH - h);
+  else setKbLift(0);
+}
+
+function updateKbLift(height, focused) {
+  if (stickerRevealH || stickerAnim || !stickerPanel.hidden) {
+    if (kbLift) setKbLift(0);
+    return;
+  }
+  if (kbClosing) return;
+  let lift = 0;
+  if (focused || kbVisible) {
+    lift = Math.max(0, fullViewportH - height);
+    if (lift < 40) lift = 0;
+  }
+  setKbLift(lift);
+}
+
 function syncViewportBox() {
   const vv = window.visualViewport;
   /* при сильном зуме не сжимаем интерфейс — даём браузеру приблизить страницу */
@@ -7509,11 +7616,15 @@ function syncViewportBox() {
   if (root.dataset.viewport === stamp) return;
   root.dataset.viewport = stamp;
 
-  /* высота окна без клавиатуры: пока поле не в фокусе и не идёт
-     подмена клавиатуры на стикеры, доверяем текущей высоте */
+  /* высота окна без клавиатуры: пока клавиатура открыта, текущей высоте
+     доверять нельзя. После её закрытия (даже если поле осталось в
+     фокусе) высота снова становится полной — обновляем ориентир. */
   const focused = isTextFieldFocused();
   if (!fullViewportH) fullViewportH = height;
-  if (!kbVisible && !focused && !stickerAnim) fullViewportH = height;
+  if (!kbVisible && !stickerAnim && !stickerRevealH
+      && (!focused || height >= fullViewportH - 40)) {
+    fullViewportH = height;
+  }
 
   if (focused && fullViewportH - height > 100) {
     /* клавиатура открыта: верх = текущая видимая высота */
@@ -7531,7 +7642,13 @@ function syncViewportBox() {
   }
 
   root.style.setProperty('--app-top', top + 'px');
+  /* сам чат всегда на всю высоту: клавиатура — оверлей, под ней уже
+     нарисованы обои и лента, поэтому при закрытии нечему чернеть.
+     Остальные экраны (вход, поиск, шторки) по-прежнему живут по
+     видимой области. */
   root.style.setProperty('--app-h', (stickerRevealH ? Math.max(height, stickerRevealH) : height) + 'px');
+  root.style.setProperty('--chat-h', fullViewportH + 'px');
+  updateKbLift(height, focused);
 
   /* клавиатура уезжает/приезжает — тянем за ней панель стикеров */
   if (stickerAnim) applyStickerSwap();
@@ -7552,6 +7669,10 @@ if (window.visualViewport) {
   window.visualViewport.addEventListener('resize', queueViewportSync);
   window.visualViewport.addEventListener('scroll', queueViewportSync);
 }
+$('#msg-input').addEventListener('blur', () => {
+  if (kbVisible) startKbClose();
+});
+$('#msg-input').addEventListener('focus', cancelKbClose);
 
 /* --------------------------------------------------------------- старт */
 
