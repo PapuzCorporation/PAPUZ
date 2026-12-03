@@ -3732,12 +3732,9 @@ function openStickers(kbTop) {
 
 stickerBtn.addEventListener('click', async () => {
   if (!stickerPanel.hidden) {
-    if (stickerFromKeyboard) {
-      /* звезда возвращает клавиатуру; focus сам запустит плавный обмен */
-      $('#msg-input').focus();
-      return;
-    }
-    closeStickers();
+    /* звезда всегда возвращает клавиатуру — и если панель открывали
+       от клавиатуры, и если без неё; focus сам запустит плавный обмен */
+    $('#msg-input').focus();
     return;
   }
   const kbTop = stickerTapKbTop || (kbVisible ? kbTopY : 0);
