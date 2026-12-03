@@ -3491,7 +3491,9 @@ function applyStickerSwap() {
     pinMessagesBottom();
     return;
   }
-  if (stickerAnim.closing && gap <= 1) {
+  if (stickerAnim.closing && gap <= 2) {
+    /* 2 px запаса: высота панели, открытой без клавиатуры, может на
+       пару пикселей отличаться от реальной высоты клавиатуры */
     finishStickerClose();
     return;
   }
@@ -3758,6 +3760,13 @@ $('#sticker-list').addEventListener('click', (e) => {
 document.addEventListener('click', (e) => {
   if (stickerPanel.hidden) return;
   if (stickerPanel.contains(e.target) || stickerBtn.contains(e.target)) return;
+  /* тап по полю ввода: focus сам плавно вернёт клавиатуру на место
+     панели. Если здесь ещё и закрыть панель, композер сначала уедет
+     вниз, а уже потом поднимется вместе с клавиатурой. */
+  if (e.target.closest('#msg-input, .c-field')) {
+    $('#msg-input').focus();
+    return;
+  }
   closeStickers();
 });
 
