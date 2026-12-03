@@ -2739,6 +2739,7 @@ function ticksEl(read) {
 function stickerNode(id) {
   const img = document.createElement('img');
   img.className = 'sticker-img';
+  img.dataset.sticker = id;
   img.src = `/stickers/${encodeURIComponent(id)}.webp`;
   img.alt = 'Стикер';
   img.draggable = false;
@@ -3300,8 +3301,8 @@ sendBtn.addEventListener('click', (e) => {
 
 $('#btn-attach').append(icon('attach'));
 $('#btn-star').append(icon('star'));
-$('#sticker-tab-recent').append(icon('clock'));
-$('#sticker-tab-base').append(icon('smile'));
+$('#sp-close').append(icon('close'));
+$('#sp-more').append(icon('dots'));
 $('#p-toggle').append(icon('play'));
 $('#p-close').append(icon('close'));
 $('#rec-cancel').append(icon('trash'));
@@ -3430,17 +3431,25 @@ $$('#attach-menu button').forEach((b) => b.addEventListener('click', () => {
 
 const stickerBtn = $('#btn-star');
 const stickerPanel = $('#sticker-panel');
-const STICKER_CACHE_KEY = 'papuz-stickers-v1';
+const STICKER_CACHE_KEY = 'papuz-stickers-v2';
 const STICKER_RECENT_KEY = 'papuz-stickers-recent-v1';
 const STICKER_TAB_KEY = 'papuz-stickers-tab-v1';
 const STICKER_RECENT_MAX = 16;
-/* встроенный набор: панель заполняется сразу, не дожидаясь сети */
+/* встроенный базовый набор: панель заполняется сразу, не дожидаясь сети */
 const STICKER_FALLBACK = ['1', '2', '3', '4', '5', '6', '7', '8'];
+const STICKER_BASE_PACK = {
+  id: 0, slug: 'base', title: 'Базовый', ownerId: 0, owner: '',
+  mine: false, added: true, stickers: STICKER_FALLBACK.slice(),
+};
 let stickersReady = false;
 let stickersFetched = false;
 let stickersRequest = null;
-let stickerOrder = STICKER_FALLBACK.slice();
+let stickerLoadedUser = 0;
+let stickerPacks = [{ ...STICKER_BASE_PACK, stickers: STICKER_FALLBACK.slice() }];
+let stickerPackBySticker = new Map(STICKER_FALLBACK.map((id) => [id, 'base']));
 let stickerTab = '';
+let stickerPackSlug = '';
+let stickerPackBusy = false;
 
 /* Подмена клавиатуры стикерами, как в ТГ: композер стоит на месте, а
    панель занимает ровно ту высоту, которую клавиатура уже освободила.
@@ -3669,23 +3678,37 @@ $('#msg-input').addEventListener('focus', () => {
   if (!stickerPanel.hidden) stickersToKeyboard();
 });
 
-/* последний удачный манифест держим в localStorage: панель заполняется
-   мгновенно, не дожидаясь сети, а свежий список догружается фоном */
+/* Последний удачный список наборов держим в localStorage: панель
+   заполняется мгновенно, а свежий список догружается фоном. Наборы
+   у каждого аккаунта свои (что добавлено), поэтому и кэш отдельный. */
 function stickerCacheRead() {
   try {
-    const raw = localStorage.getItem(STICKER_CACHE_KEY);
+    const raw = localStorage.getItem(stickerUserKey(STICKER_CACHE_KEY));
     if (!raw) return null;
     const data = JSON.parse(raw);
-    const order = Array.isArray(data?.order) ? data.order.map(String).filter(Boolean) : [];
-    return order.length ? order : null;
+    const packs = normalizeStickerPacks(data?.packs);
+    return packs.length ? packs : null;
   } catch { return null; }
 }
 
-function stickerCacheWrite(order) {
-  try { localStorage.setItem(STICKER_CACHE_KEY, JSON.stringify({ order })); } catch {}
+function stickerCacheWrite() {
+  try {
+    localStorage.setItem(stickerUserKey(STICKER_CACHE_KEY), JSON.stringify({
+      packs: stickerPacks.map((pack) => ({
+        id: pack.id,
+        slug: pack.slug,
+        title: pack.title,
+        ownerId: pack.ownerId,
+        owner: pack.owner,
+        mine: pack.mine,
+        added: pack.added,
+        stickers: pack.stickers,
+      })),
+    }));
+  } catch {}
 }
 
-/* Недавние у каждого аккаунта свои: набор стикеров общий, а история
+/* Недавние у каждого аккаунта свои: наборы стикеров общие, а история
    отправленного — нет. Ключ без залогиненного id не пишем. */
 function stickerUserKey(base) {
   return `${base}:${state.me?.id || 0}`;
@@ -3715,7 +3738,8 @@ function stickerRecentsRemember(id) {
 function stickerTabRead() {
   try {
     const tab = localStorage.getItem(stickerUserKey(STICKER_TAB_KEY));
-    return tab === 'recent' || tab === 'base' ? tab : '';
+    if (tab === 'base') return 'pack:base';
+    return tab === 'recent' || (tab && tab.startsWith('pack:')) ? tab : '';
   } catch { return ''; }
 }
 
@@ -3723,29 +3747,131 @@ function stickerTabWrite(tab) {
   try { localStorage.setItem(stickerUserKey(STICKER_TAB_KEY), tab); } catch {}
 }
 
-function ensureStickerTab() {
-  if (stickerTab === 'recent' || stickerTab === 'base') return;
-  stickerTab = stickerTabRead() || (stickerRecentsRead().length ? 'recent' : 'base');
+/* список с сервера может прийти с мусором или из старого кэша —
+   оставляем только то, что можно нарисовать */
+function normalizeStickerPacks(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  const seen = new Set();
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const slug = String(item.slug || '').trim();
+    const title = String(item.title || '').trim();
+    const stickers = Array.isArray(item.stickers)
+      ? item.stickers.map((x) => String(x || '').trim()).filter(Boolean)
+      : [];
+    if (!slug || !title || !stickers.length || seen.has(slug)) continue;
+    seen.add(slug);
+    out.push({
+      id: Number(item.id) || 0,
+      slug,
+      title: title.slice(0, 60),
+      ownerId: Number(item.ownerId) || 0,
+      owner: String(item.owner || ''),
+      mine: !!item.mine,
+      added: !!item.added,
+      stickers,
+    });
+  }
+  return out;
 }
 
+function stickerPacksApply(raw, { cache = false } = {}) {
+  const list = normalizeStickerPacks(raw);
+  if (!list.length) return false;
+  stickerPacks = list;
+  stickerPackBySticker = new Map();
+  for (const pack of stickerPacks) {
+    for (const id of pack.stickers) {
+      if (!stickerPackBySticker.has(id)) stickerPackBySticker.set(id, pack.slug);
+    }
+  }
+  if (cache) stickerCacheWrite();
+  return true;
+}
+
+function addedStickerPacks() {
+  return stickerPacks.filter((p) => p.added);
+}
+
+function stickerTabValid(tab) {
+  if (tab === 'recent') return true;
+  if (!tab || !tab.startsWith('pack:')) return false;
+  const slug = tab.slice(5);
+  return stickerPacks.some((p) => p.slug === slug && p.added);
+}
+
+function ensureStickerTab() {
+  if (stickerTabValid(stickerTab)) return;
+  const saved = stickerTabRead();
+  if (stickerTabValid(saved)) {
+    stickerTab = saved;
+    return;
+  }
+  const first = addedStickerPacks()[0];
+  stickerTab = stickerRecentsRead().length || !first ? 'recent' : `pack:${first.slug}`;
+}
+
+/* вкладки строятся из добавленных наборов: «Недавние» плюс по одной
+   на набор, вместо двух зашитых кнопок */
 function renderStickerTabs() {
-  $$('#sticker-tabs .sticker-tab').forEach((b) => {
-    const on = b.dataset.stickerTab === stickerTab;
+  const row = $('#sticker-tabs');
+  if (!row) return;
+  const frag = document.createDocumentFragment();
+  const tabs = [{ key: 'recent', label: 'Недавние', icon: 'clock' }];
+  for (const pack of addedStickerPacks()) {
+    tabs.push({ key: `pack:${pack.slug}`, label: pack.title, thumb: pack.stickers[0] });
+  }
+  for (const tab of tabs) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'sticker-tab';
+    b.dataset.stickerTab = tab.key;
+    b.setAttribute('role', 'tab');
+    b.title = tab.label;
+    b.setAttribute('aria-label', tab.label);
+    if (tab.thumb) {
+      const img = document.createElement('img');
+      img.src = stickerThumbSrc(tab.thumb);
+      stickerImgFallback(img, tab.thumb);
+      img.alt = '';
+      img.draggable = false;
+      b.append(img);
+    } else {
+      b.append(icon(tab.icon));
+    }
+    const on = tab.key === stickerTab;
     b.classList.toggle('is-active', on);
     b.setAttribute('aria-selected', on ? 'true' : 'false');
-  });
+    frag.append(b);
+  }
+  row.replaceChildren(frag);
 }
 
-function stickerButton(id) {
+function stickerThumbSrc(id) {
+  return (window.PAPUZ_STICKER_THUMBS || {})[id]
+    || `/stickers/thumbs/${encodeURIComponent(id)}.webp`;
+}
+
+/* если для стикера ещё нет миниатюры, показываем полноразмерный файл */
+function stickerImgFallback(img, id) {
+  img.addEventListener('error', () => {
+    if (img.dataset.fullTried) return;
+    img.dataset.fullTried = '1';
+    img.src = `/stickers/${encodeURIComponent(id)}.webp`;
+  }, { once: true });
+}
+
+function stickerButton(id, cls = 'sticker-item') {
   const b = document.createElement('button');
   b.type = 'button';
-  b.className = 'sticker-item';
+  b.className = cls;
   b.dataset.sticker = id;
   b.setAttribute('aria-label', `Стикер ${id}`);
   const img = document.createElement('img');
   /* маленькие миниатюры уже внутри страницы: панель не ждёт сеть */
-  img.src = (window.PAPUZ_STICKER_THUMBS || {})[id]
-    || `/stickers/${encodeURIComponent(id)}.webp`;
+  img.src = stickerThumbSrc(id);
+  stickerImgFallback(img, id);
   img.alt = '';
   img.draggable = false;
   /* декодируем заранее, пока панель ещё скрыта */
@@ -3757,14 +3883,19 @@ function stickerButton(id) {
 function renderStickerPane() {
   const list = $('#sticker-list');
   if (!list) return;
-  const order = stickerTab === 'recent' ? stickerRecentsRead() : stickerOrder;
+  const pack = stickerTab.startsWith('pack:')
+    ? stickerPacks.find((p) => p.slug === stickerTab.slice(5) && p.added)
+    : null;
+  const order = stickerTab === 'recent' ? stickerRecentsRead() : (pack?.stickers || []);
   list.classList.toggle('is-empty', !order.length);
   if (!order.length) {
     const box = document.createElement('div');
     box.className = 'sticker-empty';
-    box.append(icon('clock'));
+    box.append(icon(stickerTab === 'recent' ? 'clock' : 'smile'));
     const text = document.createElement('p');
-    text.textContent = 'Здесь появятся стикеры, которые ты отправишь';
+    text.textContent = stickerTab === 'recent'
+      ? 'Здесь появятся стикеры, которые ты отправишь'
+      : 'В этом наборе пока нет стикеров';
     box.append(text);
     list.replaceChildren(box);
   } else {
@@ -3778,33 +3909,45 @@ function renderStickerPane() {
 }
 
 function setStickerTab(tab) {
-  if (tab !== 'recent' && tab !== 'base') return;
-  if (stickerTab === tab) return;
+  if (!stickerTabValid(tab) || stickerTab === tab) return;
   stickerTab = tab;
   stickerTabWrite(tab);
   renderStickerPane();
 }
 
 function loadStickerPanel() {
+  const uid = state.me?.id || 0;
+  if (stickerLoadedUser !== uid) {
+    /* сменился аккаунт: у каждого свои добавленные наборы и вкладка */
+    stickerLoadedUser = uid;
+    stickersReady = false;
+    stickersFetched = false;
+    stickersRequest = null;
+    stickerPacks = [{ ...STICKER_BASE_PACK, stickers: STICKER_FALLBACK.slice() }];
+    stickerPackBySticker = new Map(STICKER_FALLBACK.map((id) => [id, 'base']));
+    stickerTab = '';
+    stickerPackSlug = '';
+    const sheet = $('#sticker-pack-sheet');
+    if (sheet) sheet.hidden = true;
+  }
   ensureStickerTab();
   if (!stickersReady) {
     /* кэш или встроенный набор — список появляется в том же кадре */
-    stickerOrder = stickerCacheRead() || STICKER_FALLBACK.slice();
+    const cached = stickerCacheRead();
+    if (cached) stickerPacksApply(cached);
+    ensureStickerTab();
     renderStickerPane();
   }
   if (stickersFetched || stickersRequest) return stickersRequest || Promise.resolve();
   stickersRequest = (async () => {
     try {
-      const res = await fetch('/stickers/manifest.json', { cache: 'no-store' });
-      if (!res.ok) throw new Error('нет манифеста');
+      const res = await fetch('/api/stickers', { cache: 'no-store' });
+      if (!res.ok) throw new Error('нет ответа');
       const data = await res.json();
-      const order = Array.isArray(data.order) ? data.order.map(String).filter(Boolean) : [];
-      if (!order.length) throw new Error('пустой манифест');
-      if (stickerOrder.join(',') !== order.join(',')) {
-        stickerOrder = order;
-        renderStickerPane();
-      }
-      stickerCacheWrite(order);
+      if (!stickerPacksApply(data?.packs, { cache: true })) throw new Error('пустой список');
+      ensureStickerTab();
+      renderStickerPane();
+      renderStickerPack();
       stickersFetched = true;
       if (!stickerPanel.hidden) applyStickerLayout();
     } catch {
@@ -3845,6 +3988,199 @@ async function sendSticker(id) {
     toast(err.message || 'Не удалось отправить стикер');
   }
 }
+
+/* ------------------------------------------------------ экран набора */
+
+const packSheet = $('#sticker-pack-sheet');
+const packGrid = $('#sp-grid');
+const packAddBtn = $('#sp-add');
+const packMoreBtn = $('#sp-more');
+const packMenu = $('#sp-menu');
+const packConfirm = $('#sp-confirm');
+
+function stickerPackCurrent() {
+  return stickerPacks.find((p) => p.slug === stickerPackSlug) || null;
+}
+
+function stickerWord(n) {
+  const abs = Math.abs(n) % 100;
+  const last = abs % 10;
+  if (abs > 10 && abs < 20) return 'стикеров';
+  if (last === 1) return 'стикер';
+  if (last >= 2 && last <= 4) return 'стикера';
+  return 'стикеров';
+}
+
+function closePackMenu() {
+  packMenu.hidden = true;
+  packMoreBtn.setAttribute('aria-expanded', 'false');
+}
+
+function renderStickerPack() {
+  if (!stickerPackSlug) return;
+  const pack = stickerPackCurrent();
+  if (!pack) return;
+  const count = pack.stickers.length;
+  $('#sp-title').textContent = pack.title;
+  $('#sp-sub').textContent = [pack.owner ? `@${pack.owner}` : '', `${count} ${stickerWord(count)}`]
+    .filter(Boolean).join(' · ');
+
+  const thumb = $('#sp-thumb');
+  const first = pack.stickers[0];
+  if (first) {
+    const img = document.createElement('img');
+    img.src = stickerThumbSrc(first);
+    stickerImgFallback(img, first);
+    img.alt = '';
+    img.draggable = false;
+    thumb.replaceChildren(img);
+  } else {
+    thumb.replaceChildren();
+  }
+
+  packMoreBtn.hidden = !(pack.mine && pack.slug !== 'base');
+  closePackMenu();
+  packAddBtn.textContent = pack.added
+    ? 'Убрать из моих'
+    : `Добавить ${count} ${stickerWord(count)}`;
+  packAddBtn.classList.toggle('is-added', pack.added);
+  /* до первого ответа сервера у базового набора ещё нет id — кнопку
+     не жмём, иначе уйдём в /packs/0 */
+  packAddBtn.disabled = !pack.id;
+
+  const frag = document.createDocumentFragment();
+  for (const id of pack.stickers) frag.append(stickerButton(id, 'sp-item'));
+  packGrid.replaceChildren(frag);
+  packGrid.scrollTop = 0;
+}
+
+function openStickerPack(slug) {
+  const pack = stickerPacks.find((p) => p.slug === slug);
+  if (!pack) return;
+  stickerPackSlug = slug;
+  packConfirm.hidden = true;
+  renderStickerPack();
+  packSheet.hidden = false;
+  document.documentElement.classList.add('pack-open');
+}
+
+function closeStickerPack() {
+  if (!packSheet || packSheet.hidden) return;
+  packSheet.hidden = true;
+  stickerPackSlug = '';
+  packConfirm.hidden = true;
+  closePackMenu();
+  document.documentElement.classList.remove('pack-open');
+}
+
+/* стикер в чужом сообщении знает только свой id: ищем набор по составу,
+   а если кэш старый — один раз перечитываем список с сервера */
+async function openStickerPackBySticker(id) {
+  const sid = String(id || '');
+  if (!sid) return;
+  let slug = stickerPackBySticker.get(sid);
+  if (!slug) {
+    stickersFetched = false;
+    await loadStickerPanel().catch(() => {});
+    slug = stickerPackBySticker.get(sid);
+  }
+  if (!slug) return toast('Набор этого стикера больше недоступен');
+  openStickerPack(slug);
+  if (!stickersFetched) loadStickerPanel();
+}
+
+function refreshStickerViews() {
+  /* панель может быть закрыта, но её содержимое всё равно должно
+     соответствовать вкладкам к следующему открытию */
+  renderStickerPane();
+}
+
+async function toggleStickerPack() {
+  const pack = stickerPackCurrent();
+  if (!pack || !pack.id || stickerPackBusy) return;
+  stickerPackBusy = true;
+  packAddBtn.disabled = true;
+  try {
+    await api(`/api/stickers/packs/${pack.id}/${pack.added ? 'remove' : 'add'}`, { method: 'POST' });
+    pack.added = !pack.added;
+    stickerCacheWrite();
+    ensureStickerTab();
+    refreshStickerViews();
+    renderStickerPack();
+    toast(pack.added ? 'Набор добавлен' : 'Набор убран из моих');
+  } catch (err) {
+    toast(err.message || 'Не получилось');
+  } finally {
+    stickerPackBusy = false;
+    const current = stickerPackCurrent();
+    if (current) packAddBtn.disabled = false;
+  }
+}
+
+async function deleteStickerPack() {
+  const pack = stickerPackCurrent();
+  if (!pack || !pack.mine || pack.slug === 'base') return;
+  packConfirm.hidden = true;
+  closePackMenu();
+  try {
+    await api(`/api/stickers/packs/${pack.id}`, { method: 'DELETE' });
+    stickerPacks = stickerPacks.filter((p) => p.slug !== pack.slug);
+    for (const [sid, slug] of stickerPackBySticker) {
+      if (slug === pack.slug) stickerPackBySticker.delete(sid);
+    }
+    stickerCacheWrite();
+    closeStickerPack();
+    ensureStickerTab();
+    refreshStickerViews();
+    toast('Набор удалён');
+  } catch (err) {
+    toast(err.message || 'Не получилось');
+  }
+}
+
+packSheet.addEventListener('click', (e) => {
+  if (e.target.closest('[data-pack-close]') || e.target.closest('#sp-close')) {
+    closeStickerPack();
+    return;
+  }
+  if (e.target.closest('#sp-more')) {
+    const open = packMenu.hidden;
+    packMenu.hidden = !open;
+    packMoreBtn.setAttribute('aria-expanded', String(open));
+    return;
+  }
+  if (e.target.closest('#sp-delete')) {
+    const pack = stickerPackCurrent();
+    if (!pack) return;
+    closePackMenu();
+    $('#sp-confirm-text').textContent = `Удалить набор «${pack.title}»? Стикеры в старых сообщениях останутся.`;
+    packConfirm.hidden = false;
+    return;
+  }
+  if (e.target.closest('#sp-confirm-cancel')) {
+    packConfirm.hidden = true;
+    return;
+  }
+  if (e.target.closest('#sp-confirm-ok')) {
+    deleteStickerPack();
+    return;
+  }
+  if (e.target.closest('#sp-add')) {
+    toggleStickerPack();
+    return;
+  }
+  const item = e.target.closest('#sp-grid [data-sticker]');
+  if (item) {
+    closeStickerPack();
+    sendSticker(item.dataset.sticker);
+  }
+});
+
+document.addEventListener('click', (e) => {
+  if (packMenu.hidden) return;
+  if (packMenu.contains(e.target) || packMoreBtn.contains(e.target)) return;
+  closePackMenu();
+});
 
 /* набор маленький — прогреваем сразу, как только показали приложение;
    из кэша панель заполняется синхронно, сеть только обновляет список */
@@ -3951,7 +4287,11 @@ $('#sticker-tabs').addEventListener('click', (e) => {
 
 document.addEventListener('click', (e) => {
   if (stickerPanel.hidden) return;
-  if (stickerPanel.contains(e.target) || stickerBtn.contains(e.target)) return;
+  /* вкладки перерисовываются прямо в обработчике клика, поэтому к моменту
+     всплытия до document нажатая кнопка уже не в дереве. Путь события
+     помнит, что клик был внутри панели, — по нему и решаем. */
+  const path = e.composedPath ? e.composedPath() : [];
+  if (path.includes(stickerPanel) || path.includes(stickerBtn) || stickerBtn.contains(e.target)) return;
   /* тап по полю ввода: focus сам плавно вернёт клавиатуру на место
      панели. Если здесь ещё и закрыть панель, композер сначала уедет
      вниз, а уже потом поднимется вместе с клавиатурой. */
@@ -3963,7 +4303,14 @@ document.addEventListener('click', (e) => {
 });
 
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && !stickerPanel.hidden) closeStickers();
+  if (e.key !== 'Escape') return;
+  if (!packSheet.hidden) {
+    if (!packConfirm.hidden) { packConfirm.hidden = true; return; }
+    if (!packMenu.hidden) { closePackMenu(); return; }
+    closeStickerPack();
+    return;
+  }
+  if (!stickerPanel.hidden) closeStickers();
 });
 
 function uploadRow(label) {
@@ -4689,6 +5036,13 @@ async function openMention(username) {
 }
 
 $('#messages').addEventListener('click', (e) => {
+  const sticker = e.target.closest?.('.msg.sticker-msg .sticker-img');
+  if (sticker) {
+    e.preventDefault();
+    closeStickers();
+    openStickerPackBySticker(sticker.dataset.sticker);
+    return;
+  }
   const ref = e.target.closest?.('.mention');
   if (!ref) return;
   e.preventDefault();

@@ -34,7 +34,7 @@
 <meta name="twitter:title" content="PAPUZ">
 <meta name="twitter:description" content="Тихий мессенджер для своих">
 <meta name="twitter:image" content="https://papuz.ru/og-image.png">
-<link rel="stylesheet" href="/app.css?v=218">
+<link rel="stylesheet" href="/app.css?v=219b">
 <link rel="modulepreload" href="/crypto.js?v=134">
 <link rel="modulepreload" href="/media.js?v=134">
 <script type="application/ld+json">
@@ -325,10 +325,7 @@
 
         <div class="sticker-panel" id="sticker-panel" hidden>
           <div class="sticker-list" id="sticker-list"></div>
-          <div class="sticker-tabs" id="sticker-tabs" role="tablist" aria-label="Стикеры">
-            <button type="button" class="sticker-tab" id="sticker-tab-recent" data-sticker-tab="recent" role="tab" aria-label="Недавние" title="Недавние"></button>
-            <button type="button" class="sticker-tab" id="sticker-tab-base" data-sticker-tab="base" role="tab" aria-label="Базовый набор" title="Базовый набор"></button>
-          </div>
+          <div class="sticker-tabs" id="sticker-tabs" role="tablist" aria-label="Стикеры"></div>
         </div>
 
         <div class="uploads" id="uploads" hidden></div>
@@ -1021,9 +1018,38 @@
   </div>
 </div>
 
+<div class="sticker-pack-sheet" id="sticker-pack-sheet" hidden>
+  <div class="sp-backdrop" data-pack-close></div>
+  <div class="sp-panel" role="dialog" aria-modal="true" aria-labelledby="sp-title">
+    <div class="sp-head">
+      <span class="sp-thumb" id="sp-thumb" aria-hidden="true"></span>
+      <div class="sp-head-text">
+        <h2 class="sp-title" id="sp-title">Набор</h2>
+        <p class="sp-sub" id="sp-sub"></p>
+      </div>
+      <button class="sp-more" id="sp-more" type="button" aria-label="Управление набором" aria-expanded="false" hidden></button>
+      <button class="sp-close" id="sp-close" type="button" aria-label="Закрыть"></button>
+    </div>
+    <div class="sp-menu" id="sp-menu" hidden>
+      <button class="sp-menu-del" id="sp-delete" type="button">Удалить набор</button>
+    </div>
+    <div class="sp-grid" id="sp-grid"></div>
+    <div class="sp-foot">
+      <button class="sp-add" id="sp-add" type="button">Добавить</button>
+    </div>
+    <div class="sp-confirm" id="sp-confirm" hidden>
+      <p class="sp-confirm-text" id="sp-confirm-text">Удалить набор?</p>
+      <div class="sp-confirm-row">
+        <button class="sp-cancel" id="sp-confirm-cancel" type="button">Отмена</button>
+        <button class="sp-confirm-del" id="sp-confirm-ok" type="button">Удалить</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script src="/twemoji.min.js"></script>
 <script src="/sticker-thumbs.js?v=1"></script>
-<script src="/app.js?v=218" type="module"></script>
+<script src="/app.js?v=219" type="module"></script>
 </body>
 </html>
