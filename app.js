@@ -3429,6 +3429,9 @@ let stickersRequest = null;
    Двигает её сама клавиатура (resizes-content), мы пересчитываем высоту
    на каждом кадре, поэтому нет ни прыжка, ни задержки. */
 let stickerAnim = null;        // { anchor, target, closing }
+let stickerRevealH = 0;        // каркас уже на всю высоту, пока клавиатура уезжает
+let stickerRevealTimer = 0;
+let stickerOpenToken = 0;      // отменяет отложенный blur, если панель уже закрыли
 let stickerFromKeyboard = false;
 let stickerTapKbTop = 0;
 let stickerIdleTimer = 0;
@@ -3449,6 +3452,27 @@ function bumpStickerIdle() {
     body.style.setProperty('--sticker-h', target + 'px');
     syncComposerHeight();
     pinMessagesBottom();
+  }, 1200);
+}
+
+/* Панель пришла из клавиатуры: она уже стоит в конечной позе, а каркас
+   растянут на всю высоту. Пока клавиатура уезжает, стикеры нарисованы
+   под ней — когда она исчезнет, чёрной полосы уже не будет. */
+function releaseStickerReveal() {
+  if (!stickerRevealH) return;
+  stickerRevealH = 0;
+  clearTimeout(stickerRevealTimer);
+  $('#chat-body')?.classList.remove('stickers-anchored');
+  document.documentElement.style.setProperty('--app-h', appViewportH() + 'px');
+}
+
+function scheduleStickerRevealRelease() {
+  clearTimeout(stickerRevealTimer);
+  stickerRevealTimer = setTimeout(() => {
+    if (!stickerRevealH) return;
+    /* событие resize могло потеряться — снимаем удержание, если окно
+       уже вернулось на полную высоту */
+    if (appViewportH() >= stickerRevealH - 4) releaseStickerReveal();
   }, 1200);
 }
 
@@ -3535,9 +3559,11 @@ function startStickerSwap(anchor, target, closing) {
 
 function finishStickerClose() {
   clearTimeout(stickerIdleTimer);
+  stickerOpenToken++;
   stickerAnim = null;
   stickerPanel.hidden = true;
   stickerBtn.setAttribute('aria-expanded', 'false');
+  releaseStickerReveal();
   applyStickerLayout();
 }
 
@@ -3570,9 +3596,11 @@ function applyStickerLayout() {
 
 function closeStickers() {
   if (!stickerPanel || stickerPanel.hidden) return;
+  stickerOpenToken++;
   stickerFromKeyboard = false;
   stickerPanel.hidden = true;
   stickerBtn.setAttribute('aria-expanded', 'false');
+  releaseStickerReveal();
   applyStickerLayout();
 }
 
@@ -3580,12 +3608,16 @@ function closeStickers() {
    остаётся на её верхней кромке */
 function stickersToKeyboard() {
   if (!stickerPanel || stickerPanel.hidden) return;
+  stickerOpenToken++;
   if (stickerAnim) return;
   const body = $('#chat-body');
   if (!body) return;
-  const appH = appViewportH();
+  /* берём высоту каркаса, а не видимой области: при возврате клавиатуры
+     каркас ещё может быть растянут на всю высоту */
+  const appBox = $('#app');
+  const appH = appBox ? Math.round(appBox.getBoundingClientRect().height) : appViewportH();
   const lift = parseFloat(body.style.getPropertyValue('--sticker-h')) || 0;
-  startStickerSwap(Math.max(0, Math.round(appH - lift)), 0, true);
+  startStickerSwap(Math.max(0, appH - lift), 0, true);
 }
 
 /* клавиатура и стикеры не открываются вместе, как в ТГ: фокус в поле
@@ -3717,11 +3749,17 @@ function openStickers(kbTop) {
   stickerPanel.hidden = false;
   stickerBtn.setAttribute('aria-expanded', 'true');
   body.classList.add('stickers-open');
-  $('#msg-input').blur();
   if (stickerFromKeyboard) {
-    /* панель стартует с нулевой высоты и растёт вместе с уезжающей
-       клавиатурой; композер остаётся на её верхней кромке */
-    startStickerSwap(kbTop, target, false);
+    /* Панель сразу в конечной позе, каркас — на всю высоту. Клавиатура
+       ещё закрывает низ, но как только начнёт уезжать, под ней уже
+       будут стикеры, а не чёрная полоса. Композер не двигается. */
+    const fullH = Math.max(fullViewportH || 0, kbTop + target, appViewportH());
+    stickerRevealH = fullH;
+    body.classList.add('stickers-anchored');
+    body.classList.remove('stickers-slide');
+    body.style.setProperty('--sticker-h', target + 'px');
+    document.documentElement.style.setProperty('--app-h', fullH + 'px');
+    scheduleStickerRevealRelease();
   } else {
     /* клавиатуры нет — панель выезжает снизу, композер едет за ней */
     body.classList.remove('stickers-anchored');
@@ -3731,6 +3769,19 @@ function openStickers(kbTop) {
     body.style.setProperty('--sticker-h', target + 'px');
     clearTimeout(stickerSlideTimer);
     stickerSlideTimer = setTimeout(() => body.classList.remove('stickers-slide'), 300);
+  }
+  if (stickerFromKeyboard) {
+    /* Даём браузеру два кадра: первый рисует панель под клавиатурой,
+       второй запускает её закрытие. Так клавиатура уезжает уже по
+       готовой панели, даже если layout в этот момент тяжёлый. */
+    const token = ++stickerOpenToken;
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (token !== stickerOpenToken || stickerPanel.hidden) return;
+      $('#msg-input').blur();
+    }));
+  } else {
+    /* клавиатуры нет — панель уже выехала, можно блюрить сразу */
+    $('#msg-input').blur();
     syncComposerHeight();
     pinMessagesBottom();
   }
@@ -3746,9 +3797,9 @@ stickerBtn.addEventListener('click', async () => {
   const kbTop = stickerTapKbTop || (kbVisible ? kbTopY : 0);
   stickerTapKbTop = 0;
   if (!stickersReady) {
-    /* первый заход и кэша ещё нет: сначала догружаем список, иначе
-       панель открывается пустой, пока идёт запрос */
-    await loadStickerPanel();
+    /* встроенный набор рисуется сразу, манифест догружается фоном —
+       панель не ждёт сеть ни кадра */
+    loadStickerPanel();
     if (!stickersReady) return;
   }
   openStickers(kbTop);
@@ -7471,10 +7522,11 @@ function syncViewportBox() {
   }
 
   root.style.setProperty('--app-top', top + 'px');
-  root.style.setProperty('--app-h', height + 'px');
+  root.style.setProperty('--app-h', (stickerRevealH ? Math.max(height, stickerRevealH) : height) + 'px');
 
   /* клавиатура уезжает/приезжает — тянем за ней панель стикеров */
   if (stickerAnim) applyStickerSwap();
+  else if (stickerRevealH && height >= stickerRevealH - 1) releaseStickerReveal();
 }
 let viewportRaf = 0;
 function queueViewportSync() {
