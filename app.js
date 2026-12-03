@@ -3740,8 +3740,14 @@ stickerBtn.addEventListener('click', async () => {
   }
   const kbTop = stickerTapKbTop || (kbVisible ? kbTopY : 0);
   stickerTapKbTop = 0;
+  if (!stickersReady) {
+    /* первый заход и кэша ещё нет: сначала догружаем список, иначе
+       панель открывается пустой, пока идёт запрос */
+    await loadStickerPanel();
+    if (!stickersReady) return;
+  }
   openStickers(kbTop);
-  await loadStickerPanel();
+  loadStickerPanel();
 });
 
 $('#sticker-list').addEventListener('click', (e) => {
