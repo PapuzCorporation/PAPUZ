@@ -3210,6 +3210,10 @@ setInterval(() => { if (!document.hidden && state.me) flushAllReads(); }, 20000)
 const input = $('#msg-input');
 const sendBtn = $('#btn-send');
 
+/* Кнопка отправки не должна забирать фокус у поля: на телефоне это
+   сразу опускает клавиатуру. В ТГ после отправки она остаётся. */
+sendBtn.addEventListener('mousedown', (e) => e.preventDefault());
+
 /* Высота поля ввода: одна строка — 38px, дальше растёт до 132px.
    Если композер скрыт (смена чата, канал без прав, превью канала),
    Firefox отдаёт scrollHeight = 0 — раньше это зажимало поле в тонкую
@@ -3333,9 +3337,14 @@ $('#composer').addEventListener('submit', async (e) => {
   const chatId = state.activeId;
   if (!text || !chatId) return;
 
+  /* клавиатура была открыта — после отправки оставляем её на месте */
+  const keepKeyboard = kbVisible;
   input.value = '';
   syncSend();
   fitInput();
+  if (keepKeyboard && document.activeElement !== input) {
+    input.focus({ preventScroll: true });
+  }
 
   try {
     const key = await getChatKey(chatId);
