@@ -1870,6 +1870,8 @@ const ICONS = {
   check: { stroke: ['M4 12.6 8 16.6 15.4 7.4'] },
   checks: { stroke: ['M3.2 12.6 7.2 16.6 14.6 7.4', 'M11 12.6l4 4L22.4 7.4'] },
   star: { fillRule: 'evenodd', fill: ['M12 2L14.82 8.12L21.51 8.91L16.57 13.48L17.88 20.09L12 16.8L6.12 20.09L7.43 13.48L2.49 8.91L9.18 8.12ZM12 6.8L13.47 9.98L16.95 10.39L14.38 12.77L15.06 16.21L12 14.5L8.94 16.21L9.62 12.77L7.05 10.39L10.53 9.98Z'] },
+  clock: { stroke: ['M12 3.7a8.3 8.3 0 1 0 0 16.6 8.3 8.3 0 0 0 0-16.6Z', 'M12 7.7v4.5l2.9 1.8'] },
+  smile: { stroke: ['M12 3.7a8.3 8.3 0 1 0 0 16.6 8.3 8.3 0 0 0 0-16.6Z', 'M9 10h.01', 'M15 10h.01', 'M8.6 13.5a4.2 4.2 0 0 0 6.8 0'] },
 };
 
 function icon(name, cls = '') {
@@ -3298,6 +3300,8 @@ sendBtn.addEventListener('click', (e) => {
 
 $('#btn-attach').append(icon('attach'));
 $('#btn-star').append(icon('star'));
+$('#sticker-tab-recent').append(icon('clock'));
+$('#sticker-tab-base').append(icon('smile'));
 $('#p-toggle').append(icon('play'));
 $('#p-close').append(icon('close'));
 $('#rec-cancel').append(icon('trash'));
@@ -3427,11 +3431,16 @@ $$('#attach-menu button').forEach((b) => b.addEventListener('click', () => {
 const stickerBtn = $('#btn-star');
 const stickerPanel = $('#sticker-panel');
 const STICKER_CACHE_KEY = 'papuz-stickers-v1';
+const STICKER_RECENT_KEY = 'papuz-stickers-recent-v1';
+const STICKER_TAB_KEY = 'papuz-stickers-tab-v1';
+const STICKER_RECENT_MAX = 16;
 /* встроенный набор: панель заполняется сразу, не дожидаясь сети */
 const STICKER_FALLBACK = ['1', '2', '3', '4', '5', '6', '7', '8'];
 let stickersReady = false;
 let stickersFetched = false;
 let stickersRequest = null;
+let stickerOrder = STICKER_FALLBACK.slice();
+let stickerTab = '';
 
 /* Подмена клавиатуры стикерами, как в ТГ: композер стоит на месте, а
    панель занимает ровно ту высоту, которую клавиатура уже освободила.
@@ -3676,33 +3685,112 @@ function stickerCacheWrite(order) {
   try { localStorage.setItem(STICKER_CACHE_KEY, JSON.stringify({ order })); } catch {}
 }
 
-function renderStickerList(order) {
-  const frag = document.createDocumentFragment();
-  for (const id of order) {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'sticker-item';
-    b.dataset.sticker = id;
-    b.setAttribute('aria-label', `Стикер ${id}`);
-    const img = document.createElement('img');
-    /* маленькие миниатюры уже внутри страницы: панель не ждёт сеть */
-    img.src = (window.PAPUZ_STICKER_THUMBS || {})[id]
-      || `/stickers/${encodeURIComponent(id)}.webp`;
-    img.alt = '';
-    img.draggable = false;
-    /* декодируем заранее, пока панель ещё скрыта */
-    img.decode?.().catch(() => {});
-    b.append(img);
-    frag.append(b);
+/* Недавние у каждого аккаунта свои: набор стикеров общий, а история
+   отправленного — нет. Ключ без залогиненного id не пишем. */
+function stickerUserKey(base) {
+  return `${base}:${state.me?.id || 0}`;
+}
+
+function stickerRecentsRead() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(stickerUserKey(STICKER_RECENT_KEY)) || '[]');
+    const list = Array.isArray(raw) ? raw.map(String).filter(Boolean) : [];
+    return list.slice(0, STICKER_RECENT_MAX);
+  } catch { return []; }
+}
+
+function stickerRecentsWrite(list) {
+  try { localStorage.setItem(stickerUserKey(STICKER_RECENT_KEY), JSON.stringify(list)); } catch {}
+}
+
+function stickerRecentsRemember(id) {
+  const sid = String(id || '');
+  if (!sid) return;
+  const next = [sid, ...stickerRecentsRead().filter((x) => x !== sid)].slice(0, STICKER_RECENT_MAX);
+  stickerRecentsWrite(next);
+  /* панель открыта на «Недавних» — только что отправленный встаёт первым */
+  if (!stickerPanel.hidden && stickerTab === 'recent') renderStickerPane();
+}
+
+function stickerTabRead() {
+  try {
+    const tab = localStorage.getItem(stickerUserKey(STICKER_TAB_KEY));
+    return tab === 'recent' || tab === 'base' ? tab : '';
+  } catch { return ''; }
+}
+
+function stickerTabWrite(tab) {
+  try { localStorage.setItem(stickerUserKey(STICKER_TAB_KEY), tab); } catch {}
+}
+
+function ensureStickerTab() {
+  if (stickerTab === 'recent' || stickerTab === 'base') return;
+  stickerTab = stickerTabRead() || (stickerRecentsRead().length ? 'recent' : 'base');
+}
+
+function renderStickerTabs() {
+  $$('#sticker-tabs .sticker-tab').forEach((b) => {
+    const on = b.dataset.stickerTab === stickerTab;
+    b.classList.toggle('is-active', on);
+    b.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+}
+
+function stickerButton(id) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'sticker-item';
+  b.dataset.sticker = id;
+  b.setAttribute('aria-label', `Стикер ${id}`);
+  const img = document.createElement('img');
+  /* маленькие миниатюры уже внутри страницы: панель не ждёт сеть */
+  img.src = (window.PAPUZ_STICKER_THUMBS || {})[id]
+    || `/stickers/${encodeURIComponent(id)}.webp`;
+  img.alt = '';
+  img.draggable = false;
+  /* декодируем заранее, пока панель ещё скрыта */
+  img.decode?.().catch(() => {});
+  b.append(img);
+  return b;
+}
+
+function renderStickerPane() {
+  const list = $('#sticker-list');
+  if (!list) return;
+  const order = stickerTab === 'recent' ? stickerRecentsRead() : stickerOrder;
+  list.classList.toggle('is-empty', !order.length);
+  if (!order.length) {
+    const box = document.createElement('div');
+    box.className = 'sticker-empty';
+    box.append(icon('clock'));
+    const text = document.createElement('p');
+    text.textContent = 'Здесь появятся стикеры, которые ты отправишь';
+    box.append(text);
+    list.replaceChildren(box);
+  } else {
+    const frag = document.createDocumentFragment();
+    for (const id of order) frag.append(stickerButton(id));
+    list.replaceChildren(frag);
   }
-  $('#sticker-list').replaceChildren(frag);
+  list.scrollTop = 0;
+  renderStickerTabs();
   stickersReady = true;
 }
 
+function setStickerTab(tab) {
+  if (tab !== 'recent' && tab !== 'base') return;
+  if (stickerTab === tab) return;
+  stickerTab = tab;
+  stickerTabWrite(tab);
+  renderStickerPane();
+}
+
 function loadStickerPanel() {
+  ensureStickerTab();
   if (!stickersReady) {
     /* кэш или встроенный набор — список появляется в том же кадре */
-    renderStickerList(stickerCacheRead() || STICKER_FALLBACK);
+    stickerOrder = stickerCacheRead() || STICKER_FALLBACK.slice();
+    renderStickerPane();
   }
   if (stickersFetched || stickersRequest) return stickersRequest || Promise.resolve();
   stickersRequest = (async () => {
@@ -3712,8 +3800,10 @@ function loadStickerPanel() {
       const data = await res.json();
       const order = Array.isArray(data.order) ? data.order.map(String).filter(Boolean) : [];
       if (!order.length) throw new Error('пустой манифест');
-      const current = [...$('#sticker-list').querySelectorAll('.sticker-item')].map((b) => b.dataset.sticker);
-      if (!stickersReady || current.join(',') !== order.join(',')) renderStickerList(order);
+      if (stickerOrder.join(',') !== order.join(',')) {
+        stickerOrder = order;
+        renderStickerPane();
+      }
       stickerCacheWrite(order);
       stickersFetched = true;
       if (!stickerPanel.hidden) applyStickerLayout();
@@ -3749,6 +3839,7 @@ async function sendSticker(id) {
       state.chats = [chat, ...state.chats.filter((c) => c.id !== chatId)].filter(Boolean);
       scheduleRenderChats();
     }
+    stickerRecentsRemember(id);
     navigator.vibrate?.(8);
   } catch (err) {
     toast(err.message || 'Не удалось отправить стикер');
@@ -3848,6 +3939,14 @@ stickerBtn.addEventListener('click', async () => {
 $('#sticker-list').addEventListener('click', (e) => {
   const b = e.target.closest('[data-sticker]');
   if (b) sendSticker(b.dataset.sticker);
+});
+
+$('#sticker-tabs').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-sticker-tab]');
+  if (!b || !stickerPanel.contains(b)) return;
+  if (b.dataset.stickerTab === stickerTab) return;
+  setStickerTab(b.dataset.stickerTab);
+  navigator.vibrate?.(4);
 });
 
 document.addEventListener('click', (e) => {
@@ -5874,6 +5973,9 @@ function resetClientState() {
   closeNewSheet();
   closeGroupSheet();
   closeUsersPage();
+  /* панель стикеров перерисуется под нового пользователя */
+  stickerTab = '';
+  stickersReady = false;
   for (const url of state.blobs.values()) URL.revokeObjectURL(url);
   state.blobs.clear();
   state.rawBlobs.clear();
