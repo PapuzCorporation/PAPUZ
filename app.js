@@ -3418,6 +3418,8 @@ $$('#attach-menu button').forEach((b) => b.addEventListener('click', () => {
 const stickerBtn = $('#btn-star');
 const stickerPanel = $('#sticker-panel');
 const STICKER_CACHE_KEY = 'papuz-stickers-v1';
+/* встроенный набор: панель заполняется сразу, не дожидаясь сети */
+const STICKER_FALLBACK = ['1', '2', '3', '4', '5', '6', '7', '8'];
 let stickersReady = false;
 let stickersFetched = false;
 let stickersRequest = null;
@@ -3617,9 +3619,13 @@ function renderStickerList(order) {
     b.dataset.sticker = id;
     b.setAttribute('aria-label', `Стикер ${id}`);
     const img = document.createElement('img');
-    img.src = `/stickers/${encodeURIComponent(id)}.webp`;
+    /* маленькие миниатюры уже внутри страницы: панель не ждёт сеть */
+    img.src = (window.PAPUZ_STICKER_THUMBS || {})[id]
+      || `/stickers/${encodeURIComponent(id)}.webp`;
     img.alt = '';
     img.draggable = false;
+    /* декодируем заранее, пока панель ещё скрыта */
+    img.decode?.().catch(() => {});
     b.append(img);
     frag.append(b);
   }
@@ -3629,8 +3635,8 @@ function renderStickerList(order) {
 
 function loadStickerPanel() {
   if (!stickersReady) {
-    const cached = stickerCacheRead();
-    if (cached) renderStickerList(cached);
+    /* кэш или встроенный набор — список появляется в том же кадре */
+    renderStickerList(stickerCacheRead() || STICKER_FALLBACK);
   }
   if (stickersFetched || stickersRequest) return stickersRequest || Promise.resolve();
   stickersRequest = (async () => {
