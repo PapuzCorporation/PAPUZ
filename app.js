@@ -4074,15 +4074,14 @@ function cameraStream(facing) {
   });
 }
 
-/* Голосовые пишем «чистым» микрофоном. В Chrome echoCancellation по
-   умолчанию тянет за собой noiseSuppression и autoGainControl: он
-   переводит микрофон в разговорный режим, давит частоты и добавляет
-   металлический призвук — речь звучит как по рации. Для голосового
-   сообщения обработка не нужна, а моно важно: иначе те же 64 кбит/с
-   делятся на два канала. */
+/* Голосовые пишем с шумодавом, но без «разговорного» тракта.
+   На Android echoCancellation и autoGainControl переводят микрофон в
+   телефонный режим: полоса режется до 8 кГц, звук становится как из
+   рации. Один noiseSuppression полосу не режет (проверено на телефоне:
+   спектр до 16 кГц), зато убирает фон. AGC не включаем — он клиппует. */
 const VOICE_MIC = {
   echoCancellation: false,
-  noiseSuppression: false,
+  noiseSuppression: true,
   autoGainControl: false,
   channelCount: { ideal: 1 },
   sampleRate: { ideal: 48000 },
@@ -4096,16 +4095,16 @@ async function voiceMic() {
     {
       audio: {
         echoCancellation: { exact: false },
-        noiseSuppression: { exact: false },
+        noiseSuppression: { exact: true },
         autoGainControl: { exact: false },
         sampleRate: { ideal: 48000 },
       },
     },
-    { audio: { echoCancellation: { exact: false } } },
+    { audio: { echoCancellation: false, noiseSuppression: true } },
   ];
-  const processed = (stream) => {
+  const wanted = (stream) => {
     const s = stream.getAudioTracks()[0]?.getSettings?.() || {};
-    return !!(s.echoCancellation || s.noiseSuppression || s.autoGainControl);
+    return s.noiseSuppression === true && !s.echoCancellation && !s.autoGainControl;
   };
   let fallback = null;
   for (const constraints of attempts) {
@@ -4113,14 +4112,14 @@ async function voiceMic() {
     try {
       stream = await navigator.mediaDevices.getUserMedia(constraints);
     } catch { continue; }
-    if (!processed(stream)) {
+    if (wanted(stream)) {
       fallback?.getTracks().forEach((t) => t.stop());
       return stream;
     }
     if (fallback) fallback.getTracks().forEach((t) => t.stop());
     fallback = stream;
   }
-  /* обработку выключить не дали — лучше записать обработанный звук, чем никакой */
+  /* нужную комбинацию не дали — пишем хоть какой-то микрофон */
   if (fallback) return fallback;
   return navigator.mediaDevices.getUserMedia({ audio: true });
 }
