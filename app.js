@@ -4074,6 +4074,57 @@ function cameraStream(facing) {
   });
 }
 
+/* Голосовые пишем «чистым» микрофоном. В Chrome echoCancellation по
+   умолчанию тянет за собой noiseSuppression и autoGainControl: он
+   переводит микрофон в разговорный режим, давит частоты и добавляет
+   металлический призвук — речь звучит как по рации. Для голосового
+   сообщения обработка не нужна, а моно важно: иначе те же 64 кбит/с
+   делятся на два канала. */
+const VOICE_MIC = {
+  echoCancellation: false,
+  noiseSuppression: false,
+  autoGainControl: false,
+  channelCount: { ideal: 1 },
+  sampleRate: { ideal: 48000 },
+  voiceIsolation: false,
+};
+
+async function voiceMic() {
+  const attempts = [
+    { audio: VOICE_MIC },
+    /* некоторые сборки Chrome применяют настройки только через exact */
+    {
+      audio: {
+        echoCancellation: { exact: false },
+        noiseSuppression: { exact: false },
+        autoGainControl: { exact: false },
+        sampleRate: { ideal: 48000 },
+      },
+    },
+    { audio: { echoCancellation: { exact: false } } },
+  ];
+  const processed = (stream) => {
+    const s = stream.getAudioTracks()[0]?.getSettings?.() || {};
+    return !!(s.echoCancellation || s.noiseSuppression || s.autoGainControl);
+  };
+  let fallback = null;
+  for (const constraints of attempts) {
+    let stream = null;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia(constraints);
+    } catch { continue; }
+    if (!processed(stream)) {
+      fallback?.getTracks().forEach((t) => t.stop());
+      return stream;
+    }
+    if (fallback) fallback.getTracks().forEach((t) => t.stop());
+    fallback = stream;
+  }
+  /* обработку выключить не дали — лучше записать обработанный звук, чем никакой */
+  if (fallback) return fallback;
+  return navigator.mediaDevices.getUserMedia({ audio: true });
+}
+
 async function startRecording(kind) {
   if (recState) return;
   if (callBlocks('Во время звонка запись недоступна')) return;
@@ -4081,7 +4132,9 @@ async function startRecording(kind) {
   let mic = null;
   let cam = null;
   try {
-    mic = await navigator.mediaDevices.getUserMedia({ audio: true });
+    mic = isCircle
+      ? await navigator.mediaDevices.getUserMedia({ audio: true })
+      : await voiceMic();
     if (isCircle) cam = await cameraStream('user');
   } catch {
     stopTracks(mic);
