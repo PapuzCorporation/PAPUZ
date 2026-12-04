@@ -34,7 +34,7 @@
 <meta name="twitter:title" content="PAPUZ">
 <meta name="twitter:description" content="Тихий мессенджер для своих">
 <meta name="twitter:image" content="https://papuz.ru/og-image.png">
-<link rel="stylesheet" href="/app.css?v=220">
+<link rel="stylesheet" href="/app.css?v=220e">
 <link rel="modulepreload" href="/crypto.js?v=134">
 <link rel="modulepreload" href="/media.js?v=134">
 <script type="application/ld+json">
@@ -1105,11 +1105,46 @@
   </div>
 </div>
 
+<!-- редактор квадрата: загруженное фото обязательно обрезается до квадрата -->
+<div class="crop" id="sticker-crop" hidden role="dialog" aria-modal="true" aria-label="Обрезка стикера">
+  <header class="crop-head">
+    <button class="crop-close" id="crop-cancel" type="button" aria-label="Отменить выбор">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+    </button>
+    <div class="crop-head-text">
+      <p class="crop-title" id="crop-title">Стикер</p>
+      <p class="crop-sub" id="crop-sub">Двигай и масштабируй</p>
+    </div>
+    <button class="crop-done" id="crop-done" type="button">Готово</button>
+  </header>
+
+  <div class="crop-stage">
+    <div class="crop-frame" id="crop-frame">
+      <canvas id="crop-canvas" aria-label="Область обрезки"></canvas>
+      <span class="crop-grid" aria-hidden="true"></span>
+      <i class="crop-corner crop-tl" aria-hidden="true"></i>
+      <i class="crop-corner crop-tr" aria-hidden="true"></i>
+      <i class="crop-corner crop-bl" aria-hidden="true"></i>
+      <i class="crop-corner crop-br" aria-hidden="true"></i>
+    </div>
+  </div>
+
+  <footer class="crop-foot">
+    <button class="crop-skip" id="crop-skip" type="button" hidden>Пропустить</button>
+    <label class="crop-zoom">
+      <span class="crop-zoom-ico" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M15.5 15.5 20 20M7.5 10.5h6M10.5 7.5v6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      </span>
+      <input type="range" id="crop-range" min="1" max="4" step="0.01" value="1" aria-label="Масштаб фото">
+    </label>
+  </footer>
+</div>
+
 <input type="file" id="sticker-files" accept="image/*" multiple hidden>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script src="/twemoji.min.js"></script>
 <script src="/sticker-thumbs.js?v=1"></script>
-<script src="/app.js?v=220" type="module"></script>
+<script src="/app.js?v=220e" type="module"></script>
 </body>
 </html>

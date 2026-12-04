@@ -2735,10 +2735,13 @@ function ticksEl(read) {
   return s;
 }
 
-/* у наборов с закруглёнными краями id начинается с rd_: форму видно
-   по одному id, даже если сам набор уже удалён */
+/* форму видно по одному id, даже если сам набор уже удалён:
+   rd_ — свои круглые, tg_ — всё, что пришло из Telegram */
 function isRoundSticker(id) {
-  return String(id || '').startsWith('rd_');
+  const value = String(id || '');
+  /* свои круглые помечаем rd_; всё, что пришло из Telegram, — круглое
+     по умолчанию, включая уже отправленные стикеры */
+  return value.startsWith('rd_') || value.startsWith('tg_');
 }
 
 /* стикер: id лежит в теле сообщения, картинка — статикой */
@@ -3793,16 +3796,26 @@ function normalizeStickerPacks(raw) {
   return out;
 }
 
+/* один и тот же стикер из Telegram может лежать у нескольких наборов:
+   сначала берём чужие, потом добавленные, затем свои — тап по стикеру
+   должен открывать набор, который ближе самому пользователю */
+function buildStickerPackMap() {
+  const map = new Map();
+  /* идём от чужих к своим: последний проход перекрывает предыдущие */
+  const put = (pack) => {
+    for (const id of pack.stickers) map.set(id, pack.slug);
+  };
+  stickerPacks.filter((p) => !p.added && !p.mine).forEach(put);
+  stickerPacks.filter((p) => p.added && !p.mine).forEach(put);
+  stickerPacks.filter((p) => p.mine).forEach(put);
+  return map;
+}
+
 function stickerPacksApply(raw, { cache = false } = {}) {
   const list = normalizeStickerPacks(raw);
   if (!list.length) return false;
   stickerPacks = list;
-  stickerPackBySticker = new Map();
-  for (const pack of stickerPacks) {
-    for (const id of pack.stickers) {
-      if (!stickerPackBySticker.has(id)) stickerPackBySticker.set(id, pack.slug);
-    }
-  }
+  stickerPackBySticker = buildStickerPackMap();
   if (cache) stickerCacheWrite();
   return true;
 }
@@ -4177,9 +4190,7 @@ async function deleteStickerPack() {
   try {
     await api(`/api/stickers/packs/${pack.id}`, { method: 'DELETE' });
     stickerPacks = stickerPacks.filter((p) => p.slug !== pack.slug);
-    for (const [sid, slug] of stickerPackBySticker) {
-      if (slug === pack.slug) stickerPackBySticker.delete(sid);
-    }
+    stickerPackBySticker = buildStickerPackMap();
     stickerCacheWrite();
     closeStickerPack();
     ensureStickerTab();
@@ -4386,6 +4397,7 @@ function renderStickerSettings() {
 function stickerPrepareFile(file) {
   return new Promise((resolve, reject) => {
     if (!file || !file.size) { reject(new Error('Пустой файл')); return; }
+    if (file.papuzCropped) { resolve(file); return; }
     if (file.size > 25 * 1024 * 1024) { reject(new Error('Файл слишком большой')); return; }
     const url = URL.createObjectURL(file);
     const img = new Image();
@@ -4547,9 +4559,7 @@ async function stickerDeleteOwn(pack) {
     await api(`/api/stickers/packs/${pack.id}`, { method: 'DELETE' });
     if (stickerPackSlug === pack.slug) closeStickerPack();
     stickerPacks = stickerPacks.filter((p) => p.slug !== pack.slug);
-    for (const [sid, slug] of stickerPackBySticker) {
-      if (slug === pack.slug) stickerPackBySticker.delete(sid);
-    }
+    stickerPackBySticker = buildStickerPackMap();
     stickerCacheWrite();
     ensureStickerTab();
     refreshStickerViews();
@@ -4617,22 +4627,363 @@ $('#sticker-refresh')?.addEventListener('click', async () => {
   }
 });
 
-$('#sticker-files')?.addEventListener('change', (e) => {
+/* ------------------------------------------- редактор квадрата для стикеров */
+
+/* Загруженное фото обязательно проходит через квадратную рамку: двигаем
+   пальцем, масштабируем щипком или ползунком. На выходе — 512×512 WebP,
+   поэтому сервер уже не добавляет прозрачные поля. */
+const STICKER_CROP_SIZE = 512;
+const STICKER_CROP_MAX_ZOOM = 4;
+let stickerCropSession = null;
+
+function stickerCropLoad(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => resolve({ img, url });
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error('Картинку не получилось открыть'));
+    };
+    img.src = url;
+  });
+}
+
+function stickerCropClamp(session) {
+  const iw = session.img.naturalWidth * session.scale;
+  const ih = session.img.naturalHeight * session.scale;
+  session.x = Math.min(0, Math.max(session.frameW - iw, session.x));
+  session.y = Math.min(0, Math.max(session.frameH - ih, session.y));
+}
+
+function stickerCropDraw(session = stickerCropSession) {
+  if (!session) return;
+  const canvas = $('#crop-canvas');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const { frameW, frameH, dpr } = session;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, frameW, frameH);
+  ctx.fillStyle = '#080b0d';
+  ctx.fillRect(0, 0, frameW, frameH);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(
+    session.img,
+    session.x,
+    session.y,
+    session.img.naturalWidth * session.scale,
+    session.img.naturalHeight * session.scale,
+  );
+}
+
+function stickerCropFit(session) {
+  const frame = $('#crop-frame');
+  const canvas = $('#crop-canvas');
+  if (!frame || !canvas) return false;
+  const rect = frame.getBoundingClientRect();
+  const iw = session.img.naturalWidth;
+  const ih = session.img.naturalHeight;
+  if (!cropSizeOk(rect.width) || !cropSizeOk(rect.height) || !iw || !ih) return false;
+  session.frameW = Math.round(rect.width);
+  session.frameH = Math.round(rect.height);
+  session.base = Math.max(session.frameW / iw, session.frameH / ih);
+  session.zoom = 1;
+  session.scale = session.base;
+  session.x = (session.frameW - iw * session.base) / 2;
+  session.y = (session.frameH - ih * session.base) / 2;
+  session.dpr = Math.min(3, window.devicePixelRatio || 1);
+  canvas.width = Math.round(session.frameW * session.dpr);
+  canvas.height = Math.round(session.frameH * session.dpr);
+  const range = $('#crop-range');
+  if (range) range.value = '1';
+  stickerCropDraw(session);
+  return true;
+}
+
+function cropSizeOk(value) {
+  return Number.isFinite(value) && value > 0;
+}
+
+function stickerCropZoomTo(next, anchorX, anchorY) {
+  const session = stickerCropSession;
+  if (!session) return;
+  const zoom = Math.min(STICKER_CROP_MAX_ZOOM, Math.max(1, Number(next) || 1));
+  if (Math.abs(zoom - session.zoom) < 0.001) return;
+  const ix = (anchorX - session.x) / session.scale;
+  const iy = (anchorY - session.y) / session.scale;
+  session.zoom = zoom;
+  session.scale = session.base * zoom;
+  session.x = anchorX - ix * session.scale;
+  session.y = anchorY - iy * session.scale;
+  stickerCropClamp(session);
+  const range = $('#crop-range');
+  if (range) range.value = String(zoom);
+  stickerCropDraw(session);
+}
+
+function stickerCropFinish(result) {
+  const session = stickerCropSession;
+  if (!session || session.busy) return;
+  stickerCropSession = null;
+  const layer = $('#sticker-crop');
+  if (layer) layer.hidden = true;
+  document.documentElement.classList.remove('crop-open');
+  URL.revokeObjectURL(session.url);
+  session.resolve(result);
+}
+
+async function stickerCropCommit() {
+  const session = stickerCropSession;
+  if (!session || session.busy || !session.frameW || !session.frameH) return;
+  session.busy = true;
+  const done = $('#crop-done');
+  if (done) done.disabled = true;
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = STICKER_CROP_SIZE;
+    canvas.height = STICKER_CROP_SIZE;
+    const ctx = canvas.getContext('2d');
+    const k = STICKER_CROP_SIZE / session.frameW;
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(
+      session.img,
+      session.x * k,
+      session.y * k,
+      session.img.naturalWidth * session.scale * k,
+      session.img.naturalHeight * session.scale * k,
+    );
+    const toBlob = (type) => new Promise((resolve) => canvas.toBlob(resolve, type, 0.92));
+    let blob = await toBlob('image/webp');
+    let ext = 'webp';
+    if (!blob) {
+      blob = await toBlob('image/png');
+      ext = 'png';
+    }
+    if (!blob) throw new Error('Не получилось сохранить');
+    const base = (session.file.name || 'sticker')
+      .replace(/\.[^.]+$/, '')
+      .replace(/[^\w.-]+/g, '_')
+      .slice(0, 40) || 'sticker';
+    const file = new File([blob], `${base}.${ext}`, { type: blob.type || `image/${ext}` });
+    file.papuzCropped = true;
+    /* снимаем busy перед закрытием: finish сам проверяет, что сессия ещё жива */
+    session.busy = false;
+    stickerCropFinish({ file });
+  } catch {
+    session.busy = false;
+    if (done) done.disabled = false;
+    toast('Не получилось обрезать фото');
+  }
+}
+
+async function stickerCropOne(file, index, total) {
+  let loaded;
+  try {
+    loaded = await stickerCropLoad(file);
+  } catch {
+    toast('Картинку не получилось открыть');
+    return { skip: true };
+  }
+  if (!loaded.img.naturalWidth || !loaded.img.naturalHeight) {
+    URL.revokeObjectURL(loaded.url);
+    toast('Картинку не получилось открыть');
+    return { skip: true };
+  }
+
+  const layer = $('#sticker-crop');
+  const title = $('#crop-title');
+  const sub = $('#crop-sub');
+  const skip = $('#crop-skip');
+  const done = $('#crop-done');
+  if (!layer) {
+    URL.revokeObjectURL(loaded.url);
+    return { skip: true };
+  }
+
+  const session = {
+    file,
+    img: loaded.img,
+    url: loaded.url,
+    resolve: null,
+    frameW: 0,
+    frameH: 0,
+    base: 1,
+    zoom: 1,
+    scale: 1,
+    x: 0,
+    y: 0,
+    dpr: 1,
+    busy: false,
+  };
+  const result = new Promise((resolve) => { session.resolve = resolve; });
+  stickerCropSession = session;
+  layer.hidden = false;
+  document.documentElement.classList.add('crop-open');
+  if (title) title.textContent = total > 1 ? `Стикер ${index + 1} из ${total}` : 'Стикер';
+  if (sub) sub.textContent = 'Двигай и масштабируй';
+  if (skip) skip.hidden = total < 2;
+  /* до замера рамки холст ещё 300×150 — не даём нажать «Готово» раньше времени */
+  if (done) done.disabled = true;
+  const range = $('#crop-range');
+  if (range) range.value = '1';
+
+  /* ждём кадр, чтобы рамка уже была в нужном размере */
+  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  if (stickerCropSession !== session) return result;
+  if (!stickerCropFit(session)) {
+    stickerCropFinish({ cancel: true });
+  } else if (done) {
+    done.disabled = false;
+  }
+  return result;
+}
+
+async function stickerCropFiles(files) {
+  if (stickerCropSession) stickerCropFinish({ cancel: true });
+  const out = [];
+  for (let i = 0; i < files.length; i++) {
+    const res = await stickerCropOne(files[i], i, files.length);
+    if (res?.cancel) return null;
+    if (res?.file) out.push(res.file);
+  }
+  return out;
+}
+
+/* жесты: один палец — двигаем, два — масштабируем вокруг середины */
+const cropFrameEl = $('#crop-frame');
+if (cropFrameEl) {
+  const pointers = new Map();
+  let gesture = null;
+
+  const pointOf = (event) => {
+    const rect = cropFrameEl.getBoundingClientRect();
+    return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+  };
+
+  const resetGesture = () => {
+    const session = stickerCropSession;
+    if (!session) {
+      gesture = null;
+      return;
+    }
+    if (pointers.size === 1) {
+      const p = [...pointers.values()][0];
+      gesture = { type: 'pan', px: p.x, py: p.y, x: session.x, y: session.y };
+    } else if (pointers.size >= 2) {
+      const [a, b] = [...pointers.values()];
+      gesture = {
+        type: 'pinch',
+        dist: Math.hypot(a.x - b.x, a.y - b.y),
+        midX: (a.x + b.x) / 2,
+        midY: (a.y + b.y) / 2,
+        zoom: session.zoom,
+        scale: session.scale,
+        x: session.x,
+        y: session.y,
+      };
+    } else {
+      gesture = null;
+    }
+  };
+
+  cropFrameEl.addEventListener('pointerdown', (event) => {
+    if (!stickerCropSession) return;
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    cropFrameEl.setPointerCapture?.(event.pointerId);
+    pointers.set(event.pointerId, pointOf(event));
+    resetGesture();
+    event.preventDefault();
+  });
+
+  cropFrameEl.addEventListener('pointermove', (event) => {
+    if (!pointers.has(event.pointerId)) return;
+    const session = stickerCropSession;
+    if (!session) return;
+    pointers.set(event.pointerId, pointOf(event));
+
+    if (pointers.size === 1 && gesture?.type === 'pan') {
+      const p = [...pointers.values()][0];
+      session.x = gesture.x + (p.x - gesture.px);
+      session.y = gesture.y + (p.y - gesture.py);
+      stickerCropClamp(session);
+      stickerCropDraw(session);
+    } else if (pointers.size >= 2 && gesture?.type === 'pinch' && gesture.dist > 0) {
+      const [a, b] = [...pointers.values()];
+      const dist = Math.hypot(a.x - b.x, a.y - b.y);
+      const midX = (a.x + b.x) / 2;
+      const midY = (a.y + b.y) / 2;
+      const zoom = Math.min(STICKER_CROP_MAX_ZOOM, Math.max(1, gesture.zoom * (dist / gesture.dist)));
+      const scale = session.base * zoom;
+      const ix = (gesture.midX - gesture.x) / gesture.scale;
+      const iy = (gesture.midY - gesture.y) / gesture.scale;
+      session.zoom = zoom;
+      session.scale = scale;
+      session.x = midX - ix * scale;
+      session.y = midY - iy * scale;
+      stickerCropClamp(session);
+      const range = $('#crop-range');
+      if (range) range.value = String(zoom);
+      stickerCropDraw(session);
+    }
+    event.preventDefault();
+  });
+
+  const endPointer = (event) => {
+    if (!pointers.has(event.pointerId)) return;
+    pointers.delete(event.pointerId);
+    cropFrameEl.releasePointerCapture?.(event.pointerId);
+    resetGesture();
+  };
+  cropFrameEl.addEventListener('pointerup', endPointer);
+  cropFrameEl.addEventListener('pointercancel', endPointer);
+
+  cropFrameEl.addEventListener('wheel', (event) => {
+    if (!stickerCropSession) return;
+    event.preventDefault();
+    const p = pointOf(event);
+    stickerCropZoomTo(stickerCropSession.zoom * Math.exp(-event.deltaY * 0.0015), p.x, p.y);
+  }, { passive: false });
+}
+
+$('#crop-range')?.addEventListener('input', (event) => {
+  const session = stickerCropSession;
+  if (!session) return;
+  stickerCropZoomTo(Number(event.currentTarget.value), session.frameW / 2, session.frameH / 2);
+});
+
+$('#crop-cancel')?.addEventListener('click', () => stickerCropFinish({ cancel: true }));
+$('#crop-skip')?.addEventListener('click', () => stickerCropFinish({ skip: true }));
+$('#crop-done')?.addEventListener('click', stickerCropCommit);
+
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && stickerCropSession) {
+    stickerCropFinish({ cancel: true });
+  }
+});
+
+
+$('#sticker-files')?.addEventListener('change', async (e) => {
   const input = e.currentTarget;
-  const files = [...(input.files || [])].filter((f) => (
+  const picked = [...(input.files || [])].filter((f) => (
     /^image\//i.test(f.type) || /\.(png|jpe?g|webp|gif|bmp|avif|heic|heif)$/i.test(f.name)
   ));
   input.value = '';
-  if (!files.length) return toast('Выбери картинки');
+  if (!picked.length) return toast('Выбери картинки');
   const target = stickerUploadTarget;
   stickerUploadTarget = 0;
+  const pack = target ? stickerPacks.find((p) => p.id === target) : null;
+  if (target && !pack) return toast('Набор не найден');
+  /* каждое фото проходит через квадратную рамку; отмена X прерывает всё */
+  const files = await stickerCropFiles(picked);
+  if (!files) return;
+  if (!files.length) return toast('Ни один стикер не выбран');
   if (!target) {
     stickerCreateFiles = files;
     updateStickerCreateState();
     return;
   }
-  const pack = stickerPacks.find((p) => p.id === target);
-  if (!pack) return toast('Набор не найден');
   stickerAddToPack(pack, files);
 });
 
