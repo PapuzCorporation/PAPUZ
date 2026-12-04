@@ -1,6 +1,6 @@
 /* PAPUZ — клиент */
-import * as K from './crypto.js?v=221c';
-import * as M from './media.js?v=221c';
+import * as K from './crypto.js?v=222d';
+import * as M from './media.js?v=222d';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -34,7 +34,7 @@ const state = {
 
 /* --------------------------------------------------------- быстрый старт */
 
-const ASSET_V = '221c';
+const ASSET_V = '222d';
 const BOOT_CACHE_KEY = 'papuz-boot-v1';
 const LAST_CHAT_KEY = 'papuz-last-chat-v1';
 
@@ -313,34 +313,166 @@ let snowPref = true;
 try { snowPref = localStorage.getItem(SNOW_PREF_KEY) !== 'off'; } catch { /* приватный режим */ }
 
 let snowBuilt = false;
+let snowCanvas = null;
+let snowCtx = null;
+let snowFlakes = [];
+let snowLightMode = false;
+let snowRaf = 0;
+let snowLastTs = 0;
+let snowW = 0;
+let snowH = 0;
+const snowReducedMQ = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+const SNOW_ALPHAS = [0.28, 0.48, 0.68];
+
+function syncSnowSize(force = false) {
+  if (!snowCanvas) return;
+  const w = Math.max(1, Math.round(window.innerWidth || document.documentElement.clientWidth || 360));
+  const h = Math.max(1, Math.round(window.innerHeight || document.documentElement.clientHeight || 640));
+  if (!force && w === snowW && h === snowH && snowCanvas.width === w && snowCanvas.height === h) return;
+  snowW = w;
+  snowH = h;
+  snowCanvas.width = w;
+  snowCanvas.height = h;
+}
+
 function ensureSnow() {
-  if (snowBuilt) return;
+  if (snowBuilt && snowCanvas && snowCanvas.isConnected) return;
   const layer = document.querySelector('.snow');
   if (!layer) return;
-  for (let i = 0; i < 32; i++) {
-    const near = Math.random() < 0.2;
-    const flake = document.createElement('i');
-    const dot = document.createElement('b');
-    const size = near ? (3.4 + Math.random() * 2.2) : (1.2 + Math.random() * 2.2);
-    flake.style.left = (Math.random() * 100).toFixed(2) + '%';
-    flake.style.width = size.toFixed(2) + 'px';
-    flake.style.height = size.toFixed(2) + 'px';
-    flake.style.opacity = (near ? 0.2 + Math.random() * 0.2 : 0.3 + Math.random() * 0.45).toFixed(2);
-    flake.style.animationDuration = (near ? 8 + Math.random() * 6 : 12 + Math.random() * 14).toFixed(1) + 's';
-    flake.style.animationDelay = (-Math.random() * 24).toFixed(1) + 's';
-    flake.style.setProperty('--drift', (Math.random() * 90 - 45).toFixed(0) + 'px');
-    dot.style.animationDuration = (2.6 + Math.random() * 3.8).toFixed(1) + 's';
-    dot.style.animationDelay = (-Math.random() * 6).toFixed(1) + 's';
-    flake.append(dot);
-    layer.append(flake);
+  snowCanvas = document.createElement('canvas');
+  snowCanvas.className = 'snow-canvas';
+  layer.replaceChildren(snowCanvas);
+  snowCtx = snowCanvas.getContext('2d');
+  snowCanvas.addEventListener('contextlost', (e) => {
+    e.preventDefault();
+    if (snowRaf) { cancelAnimationFrame(snowRaf); snowRaf = 0; }
+  });
+  snowCanvas.addEventListener('contextrestored', () => {
+    snowCtx = snowCanvas.getContext('2d');
+    syncSnowSize(true);
+    syncSnowLoop();
+  });
+  syncSnowSize(true);
+  if (!snowFlakes.length) {
+    for (let i = 0; i < 32; i++) {
+      const near = Math.random() < 0.2;
+      const size = near ? (3.4 + Math.random() * 2.2) : (1.2 + Math.random() * 2.2);
+      const fallDur = near ? (8 + Math.random() * 6) : (12 + Math.random() * 14);
+      const drift = Math.random() * 90 - 45;
+      const swayDur = 2.6 + Math.random() * 3.8;
+      const alpha = near ? (0.2 + Math.random() * 0.2) : (0.3 + Math.random() * 0.45);
+      const alphaIdx = alpha < 0.36 ? 0 : alpha < 0.56 ? 1 : 2;
+      snowFlakes.push({
+        xFrac: Math.random(),
+        x: (snowW || 360) * Math.random(),
+        yNorm: Math.random(),
+        r: size * 0.5,
+        vy: 1.24 / fallDur,
+        vx: drift / fallDur,
+        swayFreq: Math.PI / swayDur,
+        phase: Math.random() * Math.PI * 2,
+        alphaIdx,
+      });
+    }
+  }
+  if (!snowBuilt) {
+    window.addEventListener('resize', () => {
+      const prevW = snowW || 1;
+      syncSnowSize();
+      const ratio = snowW / prevW;
+      for (const f of snowFlakes) f.x *= ratio;
+    }, { passive: true });
+    window.addEventListener('focus', syncSnowLoop, { passive: true });
+    window.addEventListener('pageshow', syncSnowLoop, { passive: true });
+    document.addEventListener('resume', syncSnowLoop, { passive: true });
   }
   snowBuilt = true;
+}
+
+function isSnowActive() {
+  return Boolean(
+    SNOW_ENABLED && snowPref &&
+    document.documentElement.dataset.screen === 'app' &&
+    !document.hidden &&
+    !(snowReducedMQ && snowReducedMQ.matches)
+  );
+}
+
+function stepSnow(ts) {
+  snowRaf = 0;
+  if (!isSnowActive() || !snowCtx || !snowCanvas) return;
+  if (snowLastTs && ts - snowLastTs < 31) {
+    snowRaf = requestAnimationFrame(stepSnow);
+    return;
+  }
+  const dt = snowLastTs ? Math.min(0.08, Math.max(0.001, (ts - snowLastTs) / 1000)) : 0.032;
+  snowLastTs = ts;
+  const tSec = ts * 0.001;
+  const ctx = snowCtx;
+  const w = snowW;
+  const h = snowH;
+  ctx.clearRect(0, 0, w, h);
+  ctx.fillStyle = snowLightMode ? '#bcd8e6' : '#f4fbff';
+
+  for (let a = 0; a < 3; a++) {
+    ctx.globalAlpha = SNOW_ALPHAS[a];
+    ctx.beginPath();
+    for (let i = 0; i < snowFlakes.length; i++) {
+      const f = snowFlakes[i];
+      if (f.alphaIdx !== a) continue;
+      f.yNorm += f.vy * dt;
+      if (f.yNorm > 1.12) {
+        f.yNorm = -0.12;
+        f.x = f.xFrac * w;
+      } else {
+        f.x += f.vx * dt;
+        if (f.x < -20) f.x += w + 40;
+        else if (f.x > w + 20) f.x -= w + 40;
+      }
+      const x = f.x + Math.sin(tSec * f.swayFreq + f.phase) * 7;
+      const y = f.yNorm * h;
+      ctx.moveTo(x + f.r, y);
+      ctx.arc(x, y, f.r, 0, Math.PI * 2);
+    }
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  snowRaf = requestAnimationFrame(stepSnow);
+}
+
+function syncSnowLoop() {
+  const th = document.documentElement.dataset.theme;
+  snowLightMode = th === 'light' || th === 'sakura';
+  if (!isSnowActive()) {
+    if (snowRaf) {
+      cancelAnimationFrame(snowRaf);
+      snowRaf = 0;
+    }
+    snowLastTs = 0;
+    if (snowCtx && snowW && snowH) {
+      snowCtx.clearRect(0, 0, snowW, snowH);
+    }
+    return;
+  }
+  ensureSnow();
+  syncSnowSize();
+  if (!snowCtx && snowCanvas) snowCtx = snowCanvas.getContext('2d');
+  if (!snowRaf) {
+    snowLastTs = 0;
+    snowRaf = requestAnimationFrame(stepSnow);
+  }
+}
+
+if (snowReducedMQ?.addEventListener) {
+  snowReducedMQ.addEventListener('change', syncSnowLoop);
+} else if (snowReducedMQ?.addListener) {
+  snowReducedMQ.addListener(syncSnowLoop);
 }
 
 function applySnow() {
   const on = SNOW_ENABLED && snowPref;
   document.documentElement.dataset.snow = on ? 'on' : 'off';
-  if (on) ensureSnow();
+  syncSnowLoop();
   const row = $('#snow-row');
   if (row) {
     row.setAttribute('aria-checked', String(snowPref));
@@ -494,6 +626,7 @@ document.addEventListener('keydown', (e) => {
 });
 
 document.addEventListener('visibilitychange', () => {
+  syncSnowLoop();
   if (document.hidden) return;
   
   loadAnnounce();
@@ -502,6 +635,7 @@ document.addEventListener('visibilitychange', () => {
   if (state.me) connectCallWs();
 });
 
+let onThemeVisual = null;
 function paintTheme(theme) {
   document.documentElement.dataset.theme = theme;
   const meta = document.querySelector('meta[name="theme-color"]');
@@ -513,6 +647,8 @@ function paintTheme(theme) {
   }
   const sub = $('#set-theme-sub');
   if (sub) sub.textContent = THEME_NAMES[theme] || THEME_NAMES.dark;
+  syncSnowLoop();
+  if (onThemeVisual) onThemeVisual();
 }
 
 function applyTheme(theme, persist = true) {
@@ -587,30 +723,145 @@ function readWallpaper() {
 /* спрайт узоров весит больше половины index.html: грузим его только
    когда обои действительно включены, а не на каждом открытии сайта */
 const WALL_SPRITE_URL = `/walls.svg?v=${ASSET_V}`;
-let wallDefsState = 0;
-let wallDefsWaiters = [];
+let wallDefsPromise = null;
+let wallIconsXml = '';
+const wallGroups = new Map();
+const wallTileCache = new Map();
+let activeWallKey = '';
+let wallRenderSeq = 0;
+
+function canvasToBlob(canvas) {
+  return new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+}
+
 function ensureWallDefs() {
-  if (wallDefsState === 2) return Promise.resolve();
-  if (wallDefsState === 1) return new Promise((res) => wallDefsWaiters.push(res));
-  wallDefsState = 1;
-  const done = () => {
-    wallDefsState = 2;
-    for (const res of wallDefsWaiters.splice(0)) res();
-  };
-  return fetch(WALL_SPRITE_URL, { credentials: 'same-origin' })
+  if (wallDefsPromise) return wallDefsPromise;
+  wallDefsPromise = fetch(WALL_SPRITE_URL, { credentials: 'same-origin' })
     .then((r) => (r.ok ? r.text() : Promise.reject(new Error('walls'))))
     .then((text) => {
-      const tpl = document.createElement('template');
-      tpl.innerHTML = text;
-      document.body.append(tpl.content);
-      done();
+      const doc = new DOMParser().parseFromString(text, 'image/svg+xml');
+      const ser = new XMLSerializer();
+      const iconChunks = [];
+      for (const el of doc.querySelectorAll('defs > [id^="wp-i-"]')) {
+        iconChunks.push(ser.serializeToString(el));
+      }
+      wallIconsXml = iconChunks.join('');
+      for (const g of doc.querySelectorAll('[id^="wp-t-"]')) {
+        const name = g.id.slice(5);
+        wallGroups.set(name, g.innerHTML);
+      }
+      return true;
     })
     .catch(() => {
-      /* без спрайта остаются градиент и превью: сайт не ломается */
-      wallDefsState = 0;
-      done();
+      wallDefsPromise = null;
+      return false;
     });
+  return wallDefsPromise;
 }
+
+async function renderWallBitmap(pattern, stroke, strokeWidth) {
+  const ready = await ensureWallDefs();
+  if (!ready || !wallGroups.has(pattern)) return null;
+  const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" width="520" height="520" viewBox="0 0 520 520">` +
+    `<defs>${wallIconsXml}</defs>` +
+    `<g fill="none" stroke="${stroke}" stroke-width="${strokeWidth}" stroke-linecap="round" stroke-linejoin="round">${wallGroups.get(pattern)}</g>` +
+    `</svg>`;
+  const svgUrl = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const im = new Image();
+      im.onload = () => resolve(im);
+      im.onerror = () => reject(new Error('wall-img'));
+      im.src = svgUrl;
+    });
+    const sz = Math.round(520 * dpr);
+    const tc = document.createElement('canvas');
+    tc.width = sz;
+    tc.height = sz;
+    const tctx = tc.getContext('2d');
+    if (tctx) tctx.drawImage(img, 0, 0, sz, sz);
+
+    const bsz = 130;
+    const wrap = document.createElement('canvas');
+    wrap.width = bsz * 3;
+    wrap.height = bsz * 3;
+    const wctx = wrap.getContext('2d');
+    if (wctx) {
+      for (let gy = 0; gy < 3; gy++) {
+        for (let gx = 0; gx < 3; gx++) {
+          wctx.drawImage(img, gx * bsz, gy * bsz, bsz, bsz);
+        }
+      }
+    }
+    const bc = document.createElement('canvas');
+    bc.width = bsz;
+    bc.height = bsz;
+    const bctx = bc.getContext('2d');
+    if (bctx) {
+      if ('filter' in bctx) bctx.filter = 'blur(5px)';
+      bctx.drawImage(wrap, -bsz, -bsz);
+    }
+
+    const [tileBlob, blurBlob] = await Promise.all([canvasToBlob(tc), canvasToBlob(bc)]);
+    if (!tileBlob) return null;
+    return {
+      tileUrl: URL.createObjectURL(tileBlob),
+      blurUrl: blurBlob ? URL.createObjectURL(blurBlob) : '',
+    };
+  } finally {
+    URL.revokeObjectURL(svgUrl);
+  }
+}
+
+function setWallCacheEntry(key, entry) {
+  if (wallTileCache.has(key)) wallTileCache.delete(key);
+  wallTileCache.set(key, entry);
+  while (wallTileCache.size > 8) {
+    const oldestKey = wallTileCache.keys().next().value;
+    if (oldestKey === activeWallKey) break;
+    const old = wallTileCache.get(oldestKey);
+    wallTileCache.delete(oldestKey);
+    if (old?.tileUrl) URL.revokeObjectURL(old.tileUrl);
+    if (old?.blurUrl) URL.revokeObjectURL(old.blurUrl);
+  }
+}
+
+function syncWallTile() {
+  const root = document.documentElement;
+  if (wallPattern === 'none') {
+    activeWallKey = '';
+    root.style.removeProperty('--wp-tile');
+    root.style.removeProperty('--wp-blur-tile');
+    return;
+  }
+  const cs = getComputedStyle(root);
+  const stroke = cs.getPropertyValue('--wp-line').trim() || '#e2e9f4';
+  const strokeWidth = parseFloat(cs.getPropertyValue('--wp-line-width')) || 1.6;
+  const key = `${wallPattern}|${stroke}|${strokeWidth}`;
+  const hit = wallTileCache.get(key);
+  if (hit) {
+    activeWallKey = key;
+    root.style.setProperty('--wp-tile', `url("${hit.tileUrl}")`);
+    if (hit.blurUrl) root.style.setProperty('--wp-blur-tile', `url("${hit.blurUrl}")`);
+    else root.style.removeProperty('--wp-blur-tile');
+    return;
+  }
+  const seq = ++wallRenderSeq;
+  const targetPattern = wallPattern;
+  renderWallBitmap(targetPattern, stroke, strokeWidth).then((entry) => {
+    if (!entry) return;
+    setWallCacheEntry(key, entry);
+    if (seq !== wallRenderSeq || wallPattern !== targetPattern) return;
+    activeWallKey = key;
+    root.style.setProperty('--wp-tile', `url("${entry.tileUrl}")`);
+    if (entry.blurUrl) root.style.setProperty('--wp-blur-tile', `url("${entry.blurUrl}")`);
+    else root.style.removeProperty('--wp-blur-tile');
+  }).catch(() => {});
+}
+
+onThemeVisual = () => syncWallTile();
 
 function paintWallpaper() {
   const html = document.documentElement;
@@ -642,15 +893,13 @@ function paintWallpaper() {
       ? 'Выбери узор — обои появятся в переписке.'
       : 'Обои меняют только фон чата. Пузыри и текст остаются как в теме.';
   }
+  syncWallTile();
 }
 
 function applyWallpaper(pattern, tone = wallTone, persist = true) {
   if (pattern !== 'none' && !WALLPAPERS.includes(pattern)) pattern = 'none';
   if (!WALL_TONES.includes(tone)) tone = 'theme';
-  if (pattern !== 'none') {
-    lastWallPattern = pattern;
-    ensureWallDefs();
-  }
+  if (pattern !== 'none') lastWallPattern = pattern;
   wallPattern = pattern;
   wallTone = tone;
   if (persist) {
@@ -666,10 +915,7 @@ function applyWallpaper(pattern, tone = wallTone, persist = true) {
   const saved = readWallpaper();
   wallPattern = saved.pattern;
   wallTone = saved.tone;
-  if (wallPattern !== 'none') {
-    lastWallPattern = wallPattern;
-    ensureWallDefs();
-  }
+  if (wallPattern !== 'none') lastWallPattern = wallPattern;
   paintWallpaper();
 }
 
@@ -838,6 +1084,7 @@ function showAuth() {
   hideBoot();
   if (state.route) closeRouteSheets();
   document.documentElement.dataset.screen = 'auth';
+  syncSnowLoop();
   $('#app').hidden = true;
   $('#auth').hidden = false;
   $('#auth-form').reset();
@@ -854,6 +1101,7 @@ function showAuth() {
 function showApp({ bootData = null, fromCache = false } = {}) {
   hideBoot();
   document.documentElement.dataset.screen = 'app';
+  syncSnowLoop();
   $('#auth').hidden = true;
   $('#app').hidden = false;
   avatarEl($('#me-avatar'), state.me, 'av-sm');
@@ -1548,7 +1796,7 @@ function paintChatLast(last, c, dmPeer) {
 function paintChatItem(btn, c, i, dmPeer) {
   const ui = btn._ui;
   btn.classList.toggle('is-active', c.id === state.activeId);
-  btn.style.setProperty('--i', String(i));
+  btn.style.setProperty('--i', String(Math.min(i, 8)));
 
   const avKey = c.type === 'dm'
     ? `d|${dmPeer?.avatar || ''}|${dmPeer?.displayName || dmPeer?.username || c.title || ''}`
@@ -1586,8 +1834,7 @@ function paintChatItem(btn, c, i, dmPeer) {
       ui.badge.title = `непрочитанных: ${unread}`;
       ui.badge.hidden = false;
       ui.badge.classList.remove('pop');
-      void ui.badge.offsetWidth;
-      ui.badge.classList.add('pop');
+      requestAnimationFrame(() => { if (!ui.badge.hidden) ui.badge.classList.add('pop'); });
     }
   } else if (!ui.badge.hidden) {
     ui.badge.hidden = true;
@@ -1710,10 +1957,14 @@ function clearTyping() {
 /* высота нижней панели: лента заканчивается над композером, поэтому
    сообщения не выглядывают из-под стекла. Замеряем панель сразу после
    показа чата, до прокрутки вниз. */
+let lastComposerH = -1;
 function syncComposerHeight() {
   const bar = [$('#composer'), $('#ch-sub')].find((el) => el && !el.hidden);
   const h = bar ? Math.round(bar.getBoundingClientRect().height) : 0;
-  $('#chat-body').style.setProperty('--composer-h', h + 'px');
+  if (h !== lastComposerH) {
+    lastComposerH = h;
+    $('#chat-body').style.setProperty('--composer-h', h + 'px');
+  }
   return h;
 }
 
@@ -1725,9 +1976,16 @@ let messagesAtBottom = true;
   const list = $('#messages');
   const bars = [$('#composer'), $('#ch-sub')].filter(Boolean);
   let raf = 0;
+  let lastListH = 0;
   const measure = () => {
-    syncComposerHeight();
-    if (!messagesAtBottom) return;
+    const prevH = lastComposerH;
+    const nextH = syncComposerHeight();
+    const curListH = list.clientHeight;
+    if (!messagesAtBottom || (nextH === prevH && curListH === lastListH)) {
+      lastListH = curListH;
+      return;
+    }
+    lastListH = curListH;
     cancelAnimationFrame(raf);
     raf = requestAnimationFrame(() => { list.scrollTop = list.scrollHeight; });
   };
@@ -2083,7 +2341,7 @@ function setBusy(btn) {
 
 function imageNode(chatId, media, onOpen, grid = false) {
   const box = document.createElement('div');
-  box.className = 'media-img';
+  box.className = 'media-img has-ph';
   if (grid && media.width && media.height) box.style.aspectRatio = '1 / 1';
   const ph = document.createElement('div');
   ph.className = 'ph';
@@ -2091,13 +2349,14 @@ function imageNode(chatId, media, onOpen, grid = false) {
   img.alt = '';
   img.loading = 'lazy';
   img.decoding = 'async';
-  img.addEventListener('load', () => { ph.remove(); img.classList.add('on'); });
+  img.addEventListener('load', () => { ph.remove(); box.classList.remove('has-ph'); img.classList.add('on'); });
   box.append(ph, img);
   box.__load = async () => {
     try {
       img.src = await mediaURL(chatId, media);
     } catch {
       ph.remove();
+      box.classList.remove('has-ph');
       box.append(mediaPlaceholder('Фото не открылось'));
     }
   };
@@ -3040,7 +3299,12 @@ async function renderMessages(chatId, { keepScroll = false, reveal = false } = {
   const token = ++renderSeq;
   if (chatId !== state.activeId) return false;
   const wrap = $('#messages');
-  const list = [...(state.messages.get(chatId) || [])];
+  let list = [...(state.messages.get(chatId) || [])];
+  if (reveal && !keepScroll && list.length > 70) {
+    list = list.slice(-70);
+    state.messages.set(chatId, list);
+    noMoreHistory.delete(chatId);
+  }
   const isChannelChat = state.chats.find((c) => c.id === chatId)?.type === 'channel';
   renderActiveChatId = chatId;
   let texts = cachedTextsIfReady(chatId, list);
@@ -3427,20 +3691,44 @@ sendBtn.addEventListener('mousedown', (e) => e.preventDefault());
    Firefox отдаёт scrollHeight = 0 — раньше это зажимало поле в тонкую
    прокручиваемую полоску. Поэтому сначала проверяем, что элемент
    реально разложен, и никогда не опускаемся ниже одной строки. */
+let lastInputH = 0;
+let lastInputOv = '';
+let lastInputLen = -1;
 function fitInput() {
-  if (!input.offsetParent || input.scrollHeight < 38) {
-    input.style.height = '38px';
-    input.style.overflowY = 'hidden';
+  const val = input.value;
+  if (!input.offsetParent) {
+    if (lastInputH !== 38) { input.style.height = '38px'; lastInputH = 38; }
+    if (lastInputOv !== 'hidden') { input.style.overflowY = 'hidden'; lastInputOv = 'hidden'; }
+    lastInputLen = -1;
     return;
   }
+  if (!val) {
+    if (lastInputH !== 38) { input.style.height = '38px'; lastInputH = 38; }
+    if (lastInputOv !== 'hidden') { input.style.overflowY = 'hidden'; lastInputOv = 'hidden'; }
+    lastInputLen = 0;
+    return;
+  }
+  const curH = lastInputH || 38;
+  const grewOnly = lastInputLen >= 0 && val.length >= lastInputLen;
+  lastInputLen = val.length;
+  if (grewOnly && curH === 38 && input.scrollHeight <= 38) return;
+  if (grewOnly && curH > 38 && curH < 132 && input.scrollHeight <= curH) return;
+  if (grewOnly && curH >= 132 && input.scrollHeight >= 132) return;
   input.style.height = 'auto';
-  const h = input.scrollHeight;
-  input.style.height = Math.min(h, 132) + 'px';
-  input.style.overflowY = h > 120 ? 'auto' : 'hidden';
+  const h = Math.max(38, input.scrollHeight);
+  const nextH = Math.min(h, 132);
+  const nextOv = h > 120 ? 'auto' : 'hidden';
+  if (lastInputH !== nextH) { input.style.height = nextH + 'px'; lastInputH = nextH; }
+  else { input.style.height = nextH + 'px'; }
+  if (lastInputOv !== nextOv) { input.style.overflowY = nextOv; lastInputOv = nextOv; }
 }
 
+let lastSendState = '';
 function syncSend() {
   const has = input.value.trim().length > 0;
+  const mode = has ? 'send' : `mic:${recKind}`;
+  if (mode === lastSendState) return;
+  lastSendState = mode;
   sendBtn.dataset.mode = has ? 'send' : 'mic';
   sendBtn.classList.toggle('is-mic', !has);
   sendBtn.classList.toggle('is-circle', !has && recKind === 'circle');
@@ -3462,6 +3750,7 @@ let recPressMuteUntil = 0;
 
 function paintMic() {
   const isCircle = recKind === 'circle';
+  lastSendState = `mic:${recKind}`;
   setIcon(sendBtn, isCircle ? 'circle' : 'mic');
   sendBtn.setAttribute('aria-label', isCircle ? 'Записать кружок' : 'Записать голосовое');
   sendBtn.title = isCircle ? 'Кружок · удерживай, чтобы записать' : 'Голосовое · удерживай, чтобы записать';
@@ -7452,19 +7741,28 @@ $('#btn-logout').addEventListener('click', async () => {
    Иначе фоновая вкладка считается «в сети» и Telegram-уведомления не приходят.
    Сам статус ожидания больше нигде не показываем. */
 let lastActivityAt = 0;
+let actCool = false;
 function reportActivity(force = false) {
+  if (!force && actCool) return;
   if (!state.me) return;
   const ws = state.ws;
   if (!ws || ws.readyState !== 1) return;
   const t = Date.now();
-  if (!force && t - lastActivityAt < 5000) return;
+  if (!force && t - lastActivityAt < 5000) {
+    actCool = true;
+    setTimeout(() => { actCool = false; }, Math.max(200, 5000 - (t - lastActivityAt)));
+    return;
+  }
   lastActivityAt = t;
+  actCool = true;
+  setTimeout(() => { actCool = false; }, 5000);
   try { ws.send(JSON.stringify({ type: 'activity' })); } catch { /* сокет уже закрылся */ }
 }
+const onPassiveActivity = () => { if (!actCool) reportActivity(); };
 for (const ev of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart', 'touchmove']) {
-  window.addEventListener(ev, () => reportActivity(), { passive: true });
+  window.addEventListener(ev, onPassiveActivity, { passive: true });
 }
-document.addEventListener('scroll', () => reportActivity(), { capture: true, passive: true });
+document.addEventListener('scroll', onPassiveActivity, { capture: true, passive: true });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) reportActivity(true); });
 window.addEventListener('focus', () => reportActivity(true));
 
@@ -7526,43 +7824,81 @@ async function resyncActiveChat() {
 /* возврат из фона: проверяем сокет, при необходимости переподключаемся
    и подтягиваем пропущенное — без перезагрузки страницы */
 let resumeAt = 0;
-async function resumeChat({ resync = false } = {}) {
+let wsReconnectTimer = 0;
+let wsConnectAt = 0;
+
+function dropWs(ws) {
+  if (!ws) return;
+  if (state.ws === ws) state.ws = null;
+  try { ws.close(); } catch { /* уже закрыт */ }
+}
+
+async function resumeChat({ resync = false, force = false } = {}) {
   if (!state.me || document.hidden) return;
   const t = Date.now();
-  if (t - resumeAt < 700) return;
+  if (!force && t - resumeAt < 400) return;
   resumeAt = t;
 
   const ws = state.ws;
-  const alive = !!ws && ws.readyState === 1 && await wsAlive(ws, 3500);
+  /* если сокет завис в CONNECTING дольше 3 с или открыт, но не отвечает на ping — пересоздаём */
+  const staleConnecting = ws && ws.readyState === 0 && (t - wsConnectAt > 3000);
+  let alive = false;
+  if (ws && ws.readyState === 1) {
+    alive = await wsAlive(ws, 1200);
+  } else if (ws && ws.readyState === 0 && !staleConnecting) {
+    return;
+  }
+
   if (!alive) {
-    /* сокет в процессе подключения не трогаем: второй только помешает */
-    if (ws && ws.readyState !== 0) {
-      try { ws.close(); } catch { /* уже закрыт */ }
-    }
+    dropWs(ws);
+    clearTimeout(wsReconnectTimer);
+    wsReconnectTimer = 0;
     state.wsRetry = 0;
-    connectWs();
+    connectWs({ force: true });
     resync = true;
   }
   if (resync) await resyncActiveChat();
 }
 
-function connectWs() {
-  if (state.ws && (state.ws.readyState === 0 || state.ws.readyState === 1)) return;
+function connectWs({ force = false } = {}) {
+  clearTimeout(wsReconnectTimer);
+  wsReconnectTimer = 0;
+  if (state.ws) {
+    if (!force && (state.ws.readyState === 0 || state.ws.readyState === 1)) return;
+    if (force || state.ws.readyState >= 2) dropWs(state.ws);
+  }
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
   const ws = new WebSocket(`${proto}://${location.host}/ws`);
   state.ws = ws;
+  wsConnectAt = Date.now();
 
-  /* пульс у каждого сокета свой: старый не должен гасить новый */
+  /* пульс и таймаут рукопожатия у каждого сокета свои */
   let pingTimer = 0;
   let pongTimer = 0;
+  let connectTimer = setTimeout(() => {
+    if (ws.readyState === 0 && state.ws === ws) {
+      dropWs(ws);
+      setConn(false);
+      state.wsRetry = Math.min(state.wsRetry + 1, 6);
+      wsReconnectTimer = setTimeout(() => connectWs(), 800 * state.wsRetry);
+    }
+  }, 5000);
   const stopPing = () => {
     clearInterval(pingTimer);
     clearTimeout(pongTimer);
+    clearTimeout(connectTimer);
     pingTimer = 0;
     pongTimer = 0;
+    connectTimer = 0;
   };
 
   ws.addEventListener('open', () => {
+    clearTimeout(connectTimer);
+    connectTimer = 0;
+    if (state.ws !== ws) {
+      try { ws.close(); } catch {}
+      return;
+    }
     const reconnect = state.wsRetry > 0;
     state.wsRetry = 0;
     setConn(true);
@@ -7724,7 +8060,8 @@ function connectWs() {
       return;
     }
     state.wsRetry = Math.min(state.wsRetry + 1, 6);
-    setTimeout(connectWs, 800 * state.wsRetry);
+    clearTimeout(wsReconnectTimer);
+    wsReconnectTimer = setTimeout(() => connectWs(), 800 * state.wsRetry);
   });
 
   ws.addEventListener('error', () => ws.close());
@@ -7744,11 +8081,12 @@ document.addEventListener('visibilitychange', () => {
   }
   const away = hiddenAt ? Date.now() - hiddenAt : 0;
   hiddenAt = 0;
-  resumeChat({ resync: away > 3000 });
+  resumeChat({ resync: away > 3000, force: away > 5000 });
 });
 window.addEventListener('focus', () => { resumeChat(); });
-window.addEventListener('online', () => { resumeChat({ resync: true }); });
-window.addEventListener('pageshow', (e) => { if (e.persisted) resumeChat({ resync: true }); });
+window.addEventListener('online', () => { resumeChat({ resync: true, force: true }); });
+window.addEventListener('pageshow', (e) => { if (e.persisted) resumeChat({ resync: true, force: true }); });
+document.addEventListener('resume', () => { resumeChat({ resync: true, force: true }); });
 
 /* --------------------------------------------------------------- звонки
    1-на-1 аудио/видео напрямую между устройствами. Сервер только знакомит
@@ -9241,6 +9579,9 @@ function updateKbLift(height, focused) {
   setKbLift(lift);
 }
 
+let lastAppTop = -1;
+let lastAppH = -1;
+let lastChatH = -1;
 function syncViewportBox() {
   const vv = window.visualViewport;
   /* при сильном зуме не сжимаем интерфейс — даём браузеру приблизить страницу */
@@ -9281,13 +9622,19 @@ function syncViewportBox() {
     kbVisible = false;
   }
 
-  root.style.setProperty('--app-top', top + 'px');
-  /* сам чат всегда на всю высоту: клавиатура — оверлей, под ней уже
-     нарисованы обои и лента, поэтому при закрытии нечему чернеть.
-     Остальные экраны (вход, поиск, шторки) по-прежнему живут по
-     видимой области. */
-  root.style.setProperty('--app-h', (stickerRevealH ? Math.max(height, stickerRevealH) : height) + 'px');
-  root.style.setProperty('--chat-h', fullViewportH + 'px');
+  if (top !== lastAppTop) {
+    lastAppTop = top;
+    root.style.setProperty('--app-top', top + 'px');
+  }
+  const appH = stickerRevealH ? Math.max(height, stickerRevealH) : height;
+  if (appH !== lastAppH) {
+    lastAppH = appH;
+    root.style.setProperty('--app-h', appH + 'px');
+  }
+  if (fullViewportH !== lastChatH) {
+    lastChatH = fullViewportH;
+    root.style.setProperty('--chat-h', fullViewportH + 'px');
+  }
   updateKbLift(height, focused);
 
   /* клавиатура уезжает/приезжает — тянем за ней панель стикеров */
@@ -9427,8 +9774,9 @@ $('#msg-input').addEventListener('focus', cancelKbClose);
    задаёт маска. В копию берём только сообщения у полосы композера и заранее
    запоминаем их высоты, чтобы прокрутка не вызывала пересчёт ленты. */
 (() => {
-  /* копию ленты строим только для clone: в safari/full работает
-     нативный backdrop-filter, и JS не должен трогать DOM на скролле */
+  /* в clone-режиме вместо клонирования DOM-узлов и живого CSS filter:blur()
+     рисуем размытый слой пузырей на 1/6-масштабный canvas в одном rAF:
+     0 DOM-клонов и 0 композиторных blur-слоёв на каждом кадре скролла */
   if ((document.documentElement.dataset.glass || 'clone') !== 'clone') return;
   const strip = $('#glass-strip');
   const shift = $('#glass-shift');
@@ -9440,45 +9788,56 @@ $('#msg-input').addEventListener('focus', cancelKbClose);
   if (!strip || !shift || !wall || !list || !body || !composer) return;
 
   const pills = [$('#btn-attach'), $('#composer .c-field'), $('#btn-send')].filter(Boolean);
-  const SLACK = 380;   /* запас окна копии вокруг полосы, px */
-  const REBUILD = 260; /* через сколько прокрутки пересобирать окно */
-  const PAD = 80;      /* запас слоя над полосой, совпадает с .glass-shift */
+  const SCALE = 1 / 2.5;
+  const BLEED_CSS = 36;
+  const BLEED_PX = Math.round(BLEED_CSS * SCALE);
 
-  let timer = 0;
-  let clone = null;
-  let wallClone = null;
-  let wallKey = '';
+  const canvas = document.createElement('canvas');
+  canvas.className = 'glass-canvas';
+  shift.replaceChildren(canvas);
+  const outCtx = canvas.getContext('2d');
+  const srcCanvas = document.createElement('canvas');
+  const srcCtx = srcCanvas.getContext('2d');
+
   let maskUrl = '';
-  let builtTop = 0;
-  let cache = null;
+  let layoutTimer = 0;
+  let drawRaf = 0;
+  let dirtyBoxes = true;
+  let dirtyDraw = true;
+  let msgBoxes = [];
+  let lastDrawTop = -1;
+  let lastShiftOn = false;
 
-  function schedule(ms = 90) {
-    clearTimeout(timer);
-    timer = setTimeout(build, ms);
+  let stripW = 0;
+  let stripH = 0;
+  let sw = 0;
+  let sh = 0;
+  let offsetX = 0;
+  let relTop = 0;
+  let lastWallBox = '';
+
+  const palette = {
+    mine: '#175746',
+    them: 'rgba(255,255,255,0.06)',
+    day: 'rgba(0,0,0,0.3)',
+    sys: 'rgba(0,0,0,0.28)',
+  };
+
+  function pickColor(val, fallback) {
+    if (!val) return fallback;
+    const m = val.match(/rgba?\([^)]+\)|#[0-9a-fA-F]{3,8}/g);
+    return m?.length ? m[m.length >> 1] : fallback;
   }
 
-  function invalidate(ms = 90) {
-    cache = null;
-    schedule(ms);
+  function readColors() {
+    const cs = getComputedStyle(document.documentElement);
+    const hasWall = Boolean(document.documentElement.dataset.wallpaper);
+    palette.mine = pickColor(cs.getPropertyValue('--mine-bg'), palette.mine);
+    palette.them = pickColor(cs.getPropertyValue(hasWall ? '--them-solid' : '--them-bg'), palette.them);
+    palette.day = pickColor(cs.getPropertyValue(hasWall ? '--day-solid' : '--day-bg'), palette.day);
+    palette.sys = pickColor(cs.getPropertyValue(hasWall ? '--system-solid' : '--system-bg'), palette.sys);
   }
 
-  /* высоты строк в координатах содержимого ленты; считаем один раз
-     после изменения сообщений, а не на каждом шаге прокрутки */
-  function intro() {
-    if (cache) return cache;
-    const lr = list.getBoundingClientRect();
-    const y0 = lr.top - list.scrollTop;
-    const items = [];
-    for (const el of list.children) {
-      const b = el.getBoundingClientRect();
-      items.push({ el, top: b.top - y0, bottom: b.bottom - y0 });
-    }
-    cache = items;
-    return items;
-  }
-
-  /* маска: круги кнопок, пилюля поля ввода и, пока открыто меню
-     прикрепления, его прямоугольник с хвостиком */
   function maskFor(rect, menuRect) {
     const parts = [];
     for (const el of pills) {
@@ -9503,7 +9862,6 @@ $('#msg-input').addEventListener('focus', cancelKbClose);
         ` width="${w.toFixed(1)}" height="${h.toFixed(1)}"` +
         ` rx="${r.toFixed(1)}" ry="${r.toFixed(1)}" fill="#fff"/>`,
       );
-      /* хвостик: квадрат 8×8, повёрнутый на 45° вокруг своего центра */
       const tx = x + 21;
       const ty = y + h + 6;
       parts.push(
@@ -9523,84 +9881,126 @@ $('#msg-input').addEventListener('focus', cancelKbClose);
     return true;
   }
 
-  /* обои под кнопками: тот же рисунок, что и в чате */
-  function buildWall(rect, chatRect) {
-    const root = document.documentElement;
-    if (!root.dataset.wallpaper) {
-      if (wallClone) {
-        wallClone.remove();
-        wallClone = null;
-        wallKey = '';
+  function measureBoxes() {
+    dirtyBoxes = false;
+    const items = [];
+    const first = list.firstElementChild;
+    const fast = first && first.offsetParent === list;
+    let x0 = 0;
+    let y0 = 0;
+    if (!fast) {
+      const lr = list.getBoundingClientRect();
+      x0 = lr.left;
+      y0 = lr.top - list.scrollTop;
+    }
+    for (const el of list.children) {
+      const cl = el.classList;
+      let kind = 'them';
+      if (cl.contains('mine')) kind = 'mine';
+      else if (cl.contains('msg-day')) kind = 'day';
+      else if (cl.contains('msg-system')) kind = 'sys';
+      const sticker = cl.contains('sticker-msg');
+      const img = cl.contains('has-media') || sticker ? el.querySelector('img') : null;
+      if (fast) {
+        const top = el.offsetTop;
+        const h = el.offsetHeight;
+        items.push({ top, bottom: top + h, left: el.offsetLeft, width: el.offsetWidth, height: h, kind, sticker, img });
+      } else {
+        const b = el.getBoundingClientRect();
+        items.push({ top: b.top - y0, bottom: b.bottom - y0, left: b.left - x0, width: b.width, height: b.height, kind, sticker, img });
       }
-      return;
     }
-    const src = $('#chat-wall');
-    if (!src) return;
-    const key = `${root.dataset.wallpaper}|${root.dataset.wallTone || ''}`;
-    if (!wallClone || key !== wallKey) {
-      wallClone = src.cloneNode(true);
-      wallClone.removeAttribute('id');
-      wallClone.style.display = 'block';
-      wallClone.style.position = 'absolute';
-      wallClone.style.zIndex = '0';
-      wallClone.style.margin = '0';
-      wallClone.style.contain = 'none';
-      wall.replaceChildren(wallClone);
-      wallKey = key;
-    }
-    wallClone.style.left = '0px';
-    wallClone.style.top = `${chatRect.top - rect.top + PAD}px`;
-    wallClone.style.width = `${chatRect.width}px`;
-    wallClone.style.height = `${chatRect.height}px`;
+    msgBoxes = items;
   }
 
-  /* меню прикрепления открывается и закрывается часто, а копия ленты
-     уже покрывает его область с запасом SLACK. Поэтому в этом случае
-     не пересобираем копию, а только тянем полосу и сдвигаем готовые
-     слои на ту же величину — открытие происходит в том же кадре. */
-  function fitMenu() {
-    clearTimeout(timer);
-    timer = 0;
-    if (!clone || strip.hidden) {
-      schedule(16);
+  function drawGlass() {
+    drawRaf = 0;
+    if (body.hidden || composer.hidden || strip.hidden || stripW < 2 || stripH < 2 || !outCtx || !srcCtx) return;
+    if (dirtyBoxes) measureBoxes();
+    const s = list.scrollTop;
+    if (!dirtyDraw && s === lastDrawTop) return;
+    dirtyDraw = false;
+    lastDrawTop = s;
+
+    const from = s + relTop - BLEED_CSS;
+    const to = s + relTop + stripH + BLEED_CSS;
+    let lo = 0;
+    let hi = msgBoxes.length - 1;
+    let first = -1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (msgBoxes[mid].bottom >= from) {
+        first = mid;
+        hi = mid - 1;
+      } else {
+        lo = mid + 1;
+      }
+    }
+
+    if (first < 0 || msgBoxes[first].top > to) {
+      if (lastShiftOn) {
+        shift.classList.remove('on');
+        lastShiftOn = false;
+      }
+      outCtx.clearRect(0, 0, sw, sh);
       return;
     }
-    const oldTop = strip.getBoundingClientRect().top;
-    const stripBottom = strip.getBoundingClientRect().bottom;
-    let menuRect = null;
-    if (attachMenu && !attachMenu.hidden && attachMenu.getClientRects().length) {
-      const mb = attachMenu.getBoundingClientRect();
-      if (mb.width > 2 && mb.height > 2) menuRect = mb;
+
+    srcCtx.clearRect(0, 0, sw, sh + BLEED_PX * 2);
+    let drew = false;
+    for (let i = first; i < msgBoxes.length; i++) {
+      const b = msgBoxes[i];
+      if (b.top > to) break;
+      const rx = (offsetX + b.left) * SCALE;
+      const ry = (b.top - s - relTop) * SCALE + BLEED_PX;
+      const rw = b.width * SCALE;
+      const rh = b.height * SCALE;
+      if (rw < 0.5 || rh < 0.5) continue;
+      if (!b.sticker) {
+        srcCtx.fillStyle = palette[b.kind] || palette.them;
+        srcCtx.fillRect(rx, ry, rw, rh);
+        drew = true;
+      }
+      if (b.img && b.img.complete && b.img.naturalWidth > 0) {
+        try {
+          srcCtx.drawImage(b.img, rx, ry, rw, rh);
+          drew = true;
+        } catch {}
+      }
     }
-    if (menuRect) {
-      const h = `${Math.ceil(stripBottom - menuRect.top + 2)}px`;
-      if (strip.style.height !== h) strip.style.height = h;
-    } else if (strip.style.height) {
-      strip.style.height = '';
+
+    outCtx.clearRect(0, 0, sw, sh);
+    if (drew) {
+      if ('filter' in outCtx) outCtx.filter = 'blur(5px) saturate(1.45)';
+      outCtx.drawImage(srcCanvas, 0, -BLEED_PX);
+      if ('filter' in outCtx) outCtx.filter = 'none';
     }
-    const rect = strip.getBoundingClientRect();
-    const d = oldTop - rect.top;
-    if (d && clone) {
-      clone.style.top = `${(parseFloat(clone.style.top) || 0) + d}px`;
-      if (wallClone) wallClone.style.top = `${(parseFloat(wallClone.style.top) || 0) + d}px`;
+    if (drew !== lastShiftOn) {
+      shift.classList.toggle('on', drew);
+      lastShiftOn = drew;
     }
-    maskFor(rect, menuRect);
   }
 
-  function build() {
-    timer = 0;
-    /* полоса стекла нужна и в пустом чате: размываются хотя бы обои,
-       иначе под композером резкий фон и кнопки «плывут» по рисунку */
+  function queueDraw() {
+    if (drawRaf) return;
+    drawRaf = requestAnimationFrame(drawGlass);
+  }
+
+  function layout() {
+    layoutTimer = 0;
     const show = !body.hidden && !composer.hidden;
     strip.hidden = !show;
     if (!show) {
       if (strip.style.height) strip.style.height = '';
-      shift.classList.remove('on');
-      clone = null;
+      if (lastShiftOn) {
+        shift.classList.remove('on');
+        lastShiftOn = false;
+      }
+      stripW = 0;
+      stripH = 0;
       return;
     }
 
-    /* все замеры до записи стилей — чтобы не вызывать лишний reflow */
     const baseRect = strip.getBoundingClientRect();
     let menuRect = null;
     if (attachMenu && !attachMenu.hidden && attachMenu.getClientRects().length) {
@@ -9616,12 +10016,6 @@ $('#msg-input').addEventListener('focus', cancelKbClose);
     const chat = document.querySelector('.chat-scroll');
     const listRect = list.getBoundingClientRect();
     const chatRect = chat ? chat.getBoundingClientRect() : null;
-    const items = intro();
-    const cs = getComputedStyle(list);
-    const padTop = parseFloat(cs.paddingTop) || 0;
-    const listPad = cs.padding;
-    const listW = list.clientWidth;
-
     if (strip.style.height !== targetH) strip.style.height = targetH;
     const effRect = rect || strip.getBoundingClientRect();
     if (effRect.width < 2 || effRect.height < 2) return;
@@ -9629,160 +10023,93 @@ $('#msg-input').addEventListener('focus', cancelKbClose);
       strip.hidden = true;
       return;
     }
-
     if (!chatRect || listRect.height < 2) return;
-    buildWall(effRect, chatRect);
 
-    /* окно копии: двоичный поиск начала диапазона [from, to] */
-    const band = list.scrollTop + listRect.height - effRect.height;
-    const from = band - SLACK;
-    const to = band + effRect.height + SLACK;
-    let lo = 0;
-    let hi = items.length - 1;
-    let first = -1;
-    while (lo <= hi) {
-      const mid = (lo + hi) >> 1;
-      if (items[mid].bottom >= from) {
-        first = mid;
-        hi = mid - 1;
-      } else {
-        lo = mid + 1;
+    if (document.documentElement.dataset.wallpaper) {
+      const wl = Math.round(chatRect.left - effRect.left);
+      const wt = Math.round(chatRect.top - effRect.top);
+      const ww = Math.round(chatRect.width);
+      const wh = Math.round(chatRect.height);
+      const wStamp = `${wl}:${wt}:${ww}:${wh}`;
+      if (wStamp !== lastWallBox) {
+        lastWallBox = wStamp;
+        wall.style.left = wl + 'px';
+        wall.style.top = wt + 'px';
+        wall.style.width = ww + 'px';
+        wall.style.height = wh + 'px';
       }
     }
-    if (first < 0 || items[first].top > to) {
-      shift.classList.remove('on');
-      clone = null;
-      return;
+
+    stripW = effRect.width;
+    stripH = effRect.height;
+    offsetX = listRect.left - effRect.left;
+    relTop = effRect.top - listRect.top;
+
+    const nextSw = Math.max(48, Math.round(stripW * SCALE));
+    const nextSh = Math.max(12, Math.round(stripH * SCALE));
+    if (nextSw !== sw || nextSh !== sh) {
+      sw = nextSw;
+      sh = nextSh;
+      canvas.width = sw;
+      canvas.height = sh;
+      srcCanvas.width = sw;
+      srcCanvas.height = sh + BLEED_PX * 2;
     }
-
-    const mt = items[first].el.classList.contains('msg') && !items[first].el.classList.contains('same')
-      ? 9
-      : (parseFloat(getComputedStyle(items[first].el).marginTop) || 0);
-    const realTop = listRect.top + (items[first].top - list.scrollTop);
-
-    const c = document.createElement('div');
-    c.className = 'messages glass-list';
-    const frag = document.createDocumentFragment();
-    for (let i = first; i < items.length; i++) {
-      if (items[i].top > to) break;
-      const cloned = items[i].el.cloneNode(true);
-      if (cloned.id) cloned.removeAttribute('id');
-      for (const el of cloned.querySelectorAll('[id]')) el.removeAttribute('id');
-      frag.append(cloned);
-    }
-    c.append(frag);
-    c.style.left = `${listRect.left - effRect.left}px`;
-    c.style.top = `${realTop - padTop - mt - (effRect.top - PAD)}px`;
-    c.style.width = `${listW}px`;
-    c.style.padding = listPad;
-    c.style.overflow = 'visible';
-    c.style.transform = 'translate3d(0,0,0)';
-    shift.replaceChildren(c);
-    shift.classList.add('on');
-
-    clone = c;
-    builtTop = list.scrollTop;
-
-    for (const img of c.querySelectorAll('img')) {
-      if (img.loading === 'lazy') img.loading = 'eager';
-      if (!img.complete) img.addEventListener('load', () => invalidate(140), { once: true });
-    }
+    dirtyDraw = true;
+    drawGlass();
   }
 
-  /* сдвиг копии — только transform и строго в кадре отрисовки.
-     Никаких transition, setTimeout и замеров геометрии на прокрутке:
-     скролл-событие приходит раз в кадр, rAF-флаг склеивает лишние
-     вызовы, а копия двигается ровно на ту же величину, что и лента. */
-  let ticking = false;
-  let rebuildRaf = 0;
-
-  function sync() {
-    if (!clone || body.hidden || composer.hidden) return;
-    const d = builtTop - list.scrollTop;
-    clone.style.transform = `translate3d(0,${d}px,0)`;
-    /* окно копии кончилось — пересобираем не в обработчике скролла,
-       а отдельным кадром, чтобы не запинаться на быстром свайпе */
-    if (Math.abs(d) > REBUILD && !rebuildRaf) {
-      rebuildRaf = requestAnimationFrame(() => {
-        rebuildRaf = 0;
-        build();
-      });
-    }
+  function scheduleLayout(ms = 32) {
+    clearTimeout(layoutTimer);
+    layoutTimer = setTimeout(layout, ms);
   }
 
-  function onScroll() {
-    if (ticking) return;
-    ticking = true;
-    requestAnimationFrame(() => {
-      ticking = false;
-      sync();
-    });
-  }
-
-  list.addEventListener('scroll', onScroll, { passive: true });
-  list.addEventListener('touchmove', onScroll, { passive: true });
-
-  new MutationObserver((records) => {
-    for (const r of records) {
-      const t = r.target;
-      if (t && t.nodeType === 1 && (t.closest?.('.meta') || t.classList?.contains('ph'))) continue;
-      if (r.type === 'characterData' && r.target?.parentElement?.closest?.('.meta')) continue;
-      invalidate(90);
-      return;
+  readColors();
+  list.addEventListener('scroll', queueDraw, { passive: true });
+  list.addEventListener('load', (e) => {
+    if (e.target?.tagName === 'IMG') {
+      dirtyBoxes = true;
+      dirtyDraw = true;
+      queueDraw();
     }
-  }).observe(list, {
-    childList: true,
-    subtree: true,
-    characterData: true,
-  });
-  new MutationObserver(() => invalidate(90)).observe(body, { attributes: true, attributeFilter: ['hidden'] });
-  new MutationObserver(() => invalidate(90)).observe(composer, { attributes: true, attributeFilter: ['hidden'] });
+  }, true);
+
+  new MutationObserver(() => {
+    dirtyBoxes = true;
+    dirtyDraw = true;
+    queueDraw();
+  }).observe(list, { childList: true });
+
+  new MutationObserver(() => scheduleLayout(0)).observe(body, { attributes: true, attributeFilter: ['hidden'] });
+  new MutationObserver(() => scheduleLayout(0)).observe(composer, { attributes: true, attributeFilter: ['hidden'] });
   if (attachMenu) {
-    /* меню не меняет раскладку ленты, поэтому кэш высот не сбрасываем:
-       открытие должно быть мгновенным, без обхода всех сообщений */
-    new MutationObserver(fitMenu).observe(attachMenu, {
-      attributes: true,
-      attributeFilter: ['hidden'],
-    });
-    new ResizeObserver(fitMenu).observe(attachMenu);
+    new MutationObserver(layout).observe(attachMenu, { attributes: true, attributeFilter: ['hidden'] });
+    new ResizeObserver(layout).observe(attachMenu);
   }
-  new MutationObserver(() => invalidate(80)).observe(document.documentElement, {
+  new MutationObserver(() => {
+    readColors();
+    dirtyDraw = true;
+    scheduleLayout(20);
+  }).observe(document.documentElement, {
     attributes: true,
     attributeFilter: ['data-theme', 'data-wallpaper', 'data-wall-tone'],
   });
 
-  const ro = new ResizeObserver(() => invalidate(80));
-  ro.observe(list);
-  ro.observe(composer);
-  window.addEventListener('resize', () => invalidate(120), { passive: true });
-
-  schedule(200);
-})();
-
-/* ------------------------------------------------ блик на кромке (full/safari)
-   full — ободок стекла поворачивается вслед за прокруткой ленты;
-   safari — блик Two-Stage перекатывается по стеклу от 15% до 85%.
-   Меняем только CSS-переменную, без пересборки DOM и без фильтра на тексте. */
-(() => {
-  const root = document.documentElement;
-  const list = $('#messages');
-  const composer = $('#composer');
-  if (!list || !composer) return;
-  let ticking = false;
-  list.addEventListener('scroll', () => {
-    const mode = root.dataset.glass;
-    if ((mode !== 'full' && mode !== 'safari') || ticking) return;
-    ticking = true;
-    requestAnimationFrame(() => {
-      ticking = false;
-      if (mode === 'full') {
-        const deg = (list.scrollTop * 0.22) % 360;
-        composer.style.setProperty('--rim-angle', `${deg.toFixed(1)}deg`);
-      } else {
-        /* синус даёт плавный перекат без рывка на краях диапазона */
-        const t = (Math.sin(list.scrollTop / 240) + 1) / 2;
-        composer.style.setProperty('--glass-lx', `${(15 + t * 70).toFixed(1)}%`);
-      }
-    });
+  const roList = new ResizeObserver(() => {
+    dirtyBoxes = true;
+    dirtyDraw = true;
+    scheduleLayout(20);
+  });
+  roList.observe(list);
+  const roComp = new ResizeObserver(() => scheduleLayout(0));
+  roComp.observe(composer);
+  window.addEventListener('resize', () => {
+    dirtyBoxes = true;
+    dirtyDraw = true;
+    scheduleLayout(60);
   }, { passive: true });
+
+  scheduleLayout(120);
 })();
+
+/* full/safari используют статичный градиент без перерисовки на каждом кадре скролла */

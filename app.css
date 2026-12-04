@@ -268,7 +268,7 @@ html,body{height:100%}
 body{
   margin:0;background:var(--bg);color:var(--ink);
   font:400 15px/1.45 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;
-  -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;
+  -webkit-font-smoothing:antialiased;
   height:100dvh;height:-moz-available;overflow:hidden;
 }
 button,input,textarea{font:inherit;color:inherit}
@@ -296,20 +296,7 @@ html[data-snow="on"] .snow{display:block}
 html:not([data-screen="app"]) .grain{opacity:0}
 html:not([data-screen="app"]) .snow{display:none!important}
 
-.snow i{position:absolute;top:0;left:0;animation:snowfall linear infinite;contain:layout style}
-.snow i b{display:block;width:100%;height:100%;border-radius:50%;background:var(--snow-ink,#f4fbff);
-  box-shadow:0 0 4px var(--snow-glow,rgba(200,235,255,.42));
-  animation:snowsway ease-in-out infinite alternate}
-html[data-theme="light"] .snow i b,
-html[data-theme="sakura"] .snow i b{--snow-ink:#bcd8e6;--snow-glow:rgba(110,145,165,.45)}
-@keyframes snowfall{
-  from{transform:translate3d(0,-12vh,0)}
-  to{transform:translate3d(var(--drift,20px),112vh,0)}
-}
-@keyframes snowsway{
-  from{transform:translate3d(-7px,0,0)}
-  to{transform:translate3d(7px,0,0)}
-}
+.snow-canvas{display:block;width:100%;height:100%;pointer-events:none}
 @media (prefers-reduced-motion:reduce){
   .snow{display:none!important}
 }
@@ -474,7 +461,7 @@ html[data-theme="sakura"] .snow i b{--snow-ink:#bcd8e6;--snow-glow:rgba(110,145,
 .chat-item{
   display:flex;align-items:center;gap:11px;width:100%;min-width:0;padding:10px;border-radius:16px;text-align:left;
   transition:background .18s,transform .18s var(--ease);position:relative;
-  contain:layout style;
+  contain:layout style paint;
 }
 .chat-item.is-new{animation:itemIn .5s var(--ease) both;animation-delay:calc(var(--i,0) * 40ms)}
 @keyframes itemIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
@@ -909,18 +896,16 @@ html[data-glass="safari"] .composer{
 .glass-strip[hidden]{display:none}
 .glass-base{position:absolute;inset:0;background:var(--chat-grad)}
 @media (max-width:860px){.glass-base{background:var(--chat-mobile-bg,var(--chat-grad))}}
-.glass-wall{position:absolute;left:0;right:0;top:-80px;bottom:-80px;overflow:hidden;
-  filter:blur(20px) saturate(1.15);-webkit-filter:blur(20px) saturate(1.15)}
-.glass-wall .chat-wall{display:block!important;position:absolute;z-index:0;
-  inset:auto;margin:0;contain:none}
-.glass-shift{position:absolute;left:0;right:0;top:-80px;bottom:-80px;overflow:hidden;
-  filter:blur(16px) saturate(1.5);-webkit-filter:blur(16px) saturate(1.5);
+.glass-wall{position:absolute;display:none;overflow:hidden;pointer-events:none;
+  background:var(--wp-grad)}
+html[data-wallpaper] .glass-wall{display:block}
+.glass-wall::after{content:"";position:absolute;inset:0;pointer-events:none;
+  background-image:var(--wp-blur-tile,none);background-repeat:repeat;
+  background-size:520px 520px;opacity:var(--wp-line-opacity)}
+.glass-shift{position:absolute;inset:0;overflow:hidden;pointer-events:none;
   opacity:0;transition:opacity .16s linear}
 .glass-shift.on{opacity:1}
-.glass-list{position:absolute;overflow:hidden;pointer-events:none;scrollbar-width:none;
-  background:transparent;will-change:transform}
-.glass-list::-webkit-scrollbar{display:none}
-.glass-list *{animation:none!important;transition:none!important}
+.glass-canvas{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none}
 
 /* ------------------------------------------------ режимы стекла
    clone — размытая копия ленты (Chrome, WebView, Edge, Яндекс);
@@ -1065,8 +1050,8 @@ html[data-glass="safari"] .send:active::before{
    сбрасывает его и не режет ленту. Хроматический кант — inset-тени. */
 html[data-glass="full"] .c-btn::before,
 html[data-glass="full"] .c-field::before{
-  -webkit-backdrop-filter:blur(18px) saturate(1.85) brightness(1.06);
-  backdrop-filter:blur(18px) saturate(1.85) brightness(1.06);
+  -webkit-backdrop-filter:blur(14px) saturate(1.8) brightness(1.06);
+  backdrop-filter:blur(14px) saturate(1.8) brightness(1.06);
   box-shadow:
     inset 0 0 0 1px rgba(255,255,255,.10),
     inset 0 1px 6px rgba(255,255,255,.07),
@@ -1089,7 +1074,6 @@ html[data-glass="full"] .c-field::after{
   mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);
   -webkit-mask-composite:xor;
   mask-composite:exclude;
-  filter:url(#lens-rim)
 }
 
 /* На светлых темах белое кольцо растворяется в светлом стекле:
@@ -1132,8 +1116,8 @@ html[data-glass="full"] .send > *{
 html[data-glass="full"] .send::before{
   content:"";position:absolute;inset:0;z-index:0;border-radius:inherit;pointer-events:none;
   background:var(--send-grad),var(--glass-bg,var(--card-bg));
-  -webkit-backdrop-filter:blur(18px) saturate(1.85) brightness(1.06);
-  backdrop-filter:blur(18px) saturate(1.85) brightness(1.06);
+  -webkit-backdrop-filter:blur(14px) saturate(1.8) brightness(1.06);
+  backdrop-filter:blur(14px) saturate(1.8) brightness(1.06);
   box-shadow:
     inset 0 0 0 1px rgba(255,255,255,.10),
     inset 0 1px 6px rgba(255,255,255,.07),
@@ -1158,7 +1142,6 @@ html[data-glass="full"] .send::after{
   mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);
   -webkit-mask-composite:xor;
   mask-composite:exclude;
-  filter:url(#lens-rim)
 }
 /* меню скрепки — плотное, без фильтров: подписи не должны плыть */
 html[data-glass="safari"] .attach-menu,
@@ -1693,10 +1676,12 @@ html[data-theme="simple"]{--them-solid:#202020;--day-solid:#1e1e1e;--system-soli
 .chat-scroll{position:relative;flex:1;min-height:0;display:flex;flex-direction:column}
 .chat-scroll > .messages{flex:1;min-height:0}
 .chat-wall{position:absolute;inset:0;z-index:0;display:none;overflow:hidden;background:var(--wp-grad);contain:strict}
-.wall-svg{position:absolute;inset:0;display:block;width:100%;height:100%}
+.chat-wall::after{content:"";position:absolute;inset:0;pointer-events:none;
+  background-image:var(--wp-tile,none);background-repeat:repeat;background-size:520px 520px;
+  opacity:var(--wp-line-opacity)}
+.wall-svg{display:none}
 .wall-rect{fill:none}
 .wp-sprite{position:absolute;width:0;height:0;overflow:hidden}
-.wp-doodles{fill:none;stroke:var(--wp-line);stroke-width:var(--wp-line-width,1.6);stroke-linecap:round;stroke-linejoin:round;opacity:var(--wp-line-opacity)}
 html[data-wallpaper] .chat-wall{display:block}
 html[data-wallpaper] .messages{position:relative;z-index:1;background:transparent}
 
@@ -1707,16 +1692,7 @@ html[data-wallpaper] .messages{
   --system-bg:var(--system-solid);
 }
 
-/* --- узоры: слой задаётся через fill, поэтому цвет и прозрачность
-   линий берутся из тона --- */
-html[data-wallpaper="cosmos"] .wall-rect{fill:url(#wp-cosmos)}
-html[data-wallpaper="games"] .wall-rect{fill:url(#wp-games)}
-html[data-wallpaper="nature"] .wall-rect{fill:url(#wp-nature)}
-html[data-wallpaper="music"] .wall-rect{fill:url(#wp-music)}
-html[data-wallpaper="food"] .wall-rect{fill:url(#wp-food)}
-html[data-wallpaper="animals"] .wall-rect{fill:url(#wp-animals)}
-html[data-wallpaper="travel"] .wall-rect{fill:url(#wp-travel)}
-html[data-wallpaper="party"] .wall-rect{fill:url(#wp-party)}
+/* --- узоры рисуются кэшированным bitmap-тайлом --wp-tile --- */
 
 /* --- секция в «Оформлении» --- */
 .wall-section{margin-top:20px;padding-top:18px;border-top:1px solid var(--line)}
@@ -1867,7 +1843,7 @@ html[data-wallpaper="party"] .wall-rect{fill:url(#wp-party)}
 
 .media-img{display:block;border-radius:14px;overflow:hidden;background:var(--media-bg);
   position:relative;cursor:zoom-in;line-height:0}
-.media-img:has(.ph){min-height:140px}
+.media-img.has-ph{min-height:140px}
 .media-img img{display:block;max-width:100%;max-height:420px;width:auto;height:auto;
   opacity:0;transition:opacity .35s ease}
 .media-img img.on{opacity:1}
