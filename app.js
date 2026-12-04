@@ -1,6 +1,6 @@
 /* PAPUZ — клиент */
-import * as K from './crypto.js?v=134';
-import * as M from './media.js?v=134';
+import * as K from './crypto.js?v=221c';
+import * as M from './media.js?v=221c';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -10,6 +10,7 @@ const state = {
   stats: null,
   priv: null,             // CryptoKey (ECDH P-256, extractable)
   chatKeys: new Map(),    // chatId -> CryptoKey
+  chatKeyPromises: new Map(), // chatId -> Promise<CryptoKey|null>
   plain: new Map(),       // messageId -> расшифрованный текст
   preview: new Map(),     // chatId -> текст последнего сообщения
   blobs: new Map(),       // mediaId -> objectURL
@@ -31,6 +32,57 @@ const state = {
   typingTimers: new Map(),
 };
 
+/* --------------------------------------------------------- быстрый старт */
+
+const ASSET_V = '221c';
+const BOOT_CACHE_KEY = 'papuz-boot-v1';
+const LAST_CHAT_KEY = 'papuz-last-chat-v1';
+
+function readBootCache() {
+  try {
+    const raw = localStorage.getItem(BOOT_CACHE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch { return null; }
+}
+function writeBootCache(data) {
+  if (!data?.user?.id) return;
+  try {
+    localStorage.setItem(BOOT_CACHE_KEY, JSON.stringify({
+      uid: data.user.id,
+      user: data.user,
+      stats: data.stats || null,
+      storage: data.storage || null,
+      chats: Array.isArray(data.chats) ? data.chats.slice(0, 60) : [],
+      notifications: data.notifications || null,
+      stickers: data.stickers || null,
+      snow: data.snow || null,
+      at: Date.now(),
+    }));
+  } catch {}
+}
+function clearBootCache() {
+  try {
+    localStorage.removeItem(BOOT_CACHE_KEY);
+    localStorage.removeItem(LAST_CHAT_KEY);
+  } catch {}
+}
+function readLastChatId() {
+  try {
+    const n = Number(localStorage.getItem(LAST_CHAT_KEY) || 0);
+    return Number.isInteger(n) && n > 0 ? n : 0;
+  } catch { return 0; }
+}
+function saveLastChatId(chatId) {
+  try { localStorage.setItem(LAST_CHAT_KEY, String(chatId)); } catch {}
+}
+
+const initialBootCache = readBootCache();
+const initialLastChatId = readLastChatId();
+const initialBootFetch = fetch(
+  initialLastChatId ? `/api/boot?chat=${initialLastChatId}` : '/api/boot',
+  { credentials: 'same-origin', cache: 'no-store' },
+).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+
 /* ------------------------------------------------------------- утилиты */
 
 function toast(text, ms = 2600) {
@@ -50,6 +102,7 @@ async function api(path, opts = {}) {
   });
   if (res.status === 401) {
     state.me = null;
+    clearBootCache();
     if (!skipAuthRedirect) showAuth();
     const err = new Error('unauthorized');
     const left = res.headers.get('x-attempts-remaining');
@@ -67,21 +120,29 @@ async function api(path, opts = {}) {
   return data;
 }
 
-const pad = (n) => String(n).padStart(2, '0');
+const pad = (n) => (n < 10 ? '0' + n : String(n));
 function hhmm(ts) {
   const d = new Date(ts);
   return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
-function dayLabel(ts) {
-  const d = new Date(ts);
-  const today = new Date();
-  const y = new Date(Date.now() - 864e5);
-  const same = (a, b) => a.toDateString() === b.toDateString();
-  if (same(d, today)) return 'Сегодня';
-  if (same(d, y)) return 'Вчера';
-  return d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' });
-}
 const MONTHS_RU = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+let _dayToday = 0;
+let _dayYest = 0;
+let _dayNext = 0;
+function dayLabel(ts) {
+  const n = Date.now();
+  if (n >= _dayNext) {
+    const t = new Date(n);
+    t.setHours(0, 0, 0, 0);
+    _dayToday = t.getTime();
+    _dayYest = _dayToday - 864e5;
+    _dayNext = _dayToday + 864e5;
+  }
+  if (ts >= _dayToday && ts < _dayNext) return 'Сегодня';
+  if (ts >= _dayYest && ts < _dayToday) return 'Вчера';
+  const d = new Date(ts);
+  return `${d.getDate()} ${MONTHS_RU[d.getMonth()]}`;
+}
 function regDate(ts) {
   const d = new Date(Number(ts));
   if (!Number.isFinite(d.getTime()) || d.getTime() <= 0) return '';
@@ -131,6 +192,7 @@ function groupAvatar(node, chat, sizeClass = 'av-md') {
     img.src = chat.avatar;
     img.alt = '';
     img.loading = 'lazy';
+    img.decoding = 'async';
     node.append(img);
   } else {
     const span = document.createElement('span');
@@ -287,16 +349,20 @@ function applySnow() {
   setSwitch($('#snow-switch'), snowPref);
 }
 
+function applySnowData(data) {
+  if (data && typeof data.snow === 'boolean') {
+    SNOW_ENABLED = data.snow === true;
+  }
+  applySnow();
+}
+
 /* снег включают из бота: читаем настройку адреса, без кэша */
 async function loadSnow() {
   try {
     const res = await fetch(`/snow.json?t=${Date.now()}`, { cache: 'no-store' });
-    if (res.ok) {
-      const data = await res.json();
-      SNOW_ENABLED = data.snow === true;
-    }
-  } catch { /* без сети — оставляем как есть */ }
-  applySnow();
+    if (res.ok) applySnowData(await res.json());
+    else applySnow();
+  } catch { applySnow(); }
 }
 
 /* объявление с сайта: одно и то же не показываем дважды */
@@ -315,17 +381,8 @@ function closeAnnounce(markSeen = true) {
   document.body.style.overflow = anySheet ? 'hidden' : '';
 }
 
-async function loadAnnounce() {
-  /* на странице внешнего профиля /ник объявление не показываем:
-     его затемнение перехватывает кнопку «Написать» */
+function showAnnounceData(data) {
   if (document.documentElement.dataset.route) return;
-  let data;
-  try {
-    const res = await fetch(`/announce.json?t=${Date.now()}`, { cache: 'no-store' });
-    if (!res.ok) return;
-    data = await res.json();
-  } catch { return; }
-
   const id = data && data.id != null ? String(data.id) : '';
   const text = data && typeof data.text === 'string' ? data.text.trim() : '';
   if (!id || !text) return;
@@ -334,10 +391,21 @@ async function loadAnnounce() {
   } catch { /* приватный режим: показываем */ }
 
   announceId = id;
-  $('#announce-text').textContent = text;
+  const txtEl = $('#announce-text');
+  txtEl.textContent = text;
+  if (EMOJI_QUICK_RE.test(text)) paintEmoji(txtEl);
   $('#announce').hidden = false;
   document.body.style.overflow = 'hidden';
   $('#announce-ok').focus({ preventScroll: true });
+}
+
+async function loadAnnounce() {
+  if (document.documentElement.dataset.route) return;
+  try {
+    const res = await fetch(`/announce.json?t=${Date.now()}`, { cache: 'no-store' });
+    if (!res.ok) return;
+    showAnnounceData(await res.json());
+  } catch {}
 }
 
 $('#announce-ok').addEventListener('click', () => closeAnnounce(true));
@@ -427,7 +495,7 @@ document.addEventListener('keydown', (e) => {
 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;
-  loadSnow();
+  
   loadAnnounce();
   if (state.me) scheduleNotifyNudge();
   /* вкладку могли заморозить в фоне — поднимаем звонковый сокет заново */
@@ -478,7 +546,6 @@ $('#snow-row').addEventListener('click', () => {
 paintTheme(THEMES.includes(document.documentElement.dataset.theme)
   ? document.documentElement.dataset.theme
   : 'dark');
-loadSnow();
 
 /* -------------------------------------------------------------- обои */
 
@@ -519,7 +586,7 @@ function readWallpaper() {
 
 /* спрайт узоров весит больше половины index.html: грузим его только
    когда обои действительно включены, а не на каждом открытии сайта */
-const WALL_SPRITE_URL = '/walls.svg?v=134';
+const WALL_SPRITE_URL = `/walls.svg?v=${ASSET_V}`;
 let wallDefsState = 0;
 let wallDefsWaiters = [];
 function ensureWallDefs() {
@@ -725,17 +792,18 @@ async function fingerprint(pubB64) {
     .replace(/(.{4})/g, '$1 ').trim();
 }
 
-async function getChatKey(chatId) {
-  if (state.chatKeys.has(chatId)) return state.chatKeys.get(chatId);
+function getChatKey(chatId) {
+  if (state.chatKeys.has(chatId)) return Promise.resolve(state.chatKeys.get(chatId));
+  const inflight = state.chatKeyPromises.get(chatId);
+  if (inflight) return inflight;
   const peer = state.peers.get(chatId);
-  if (!peer?.pubKey || !state.priv) return null;
-  try {
-    const key = await K.deriveChatKey(state.priv, peer.pubKey, state.me.id, peer.id);
-    state.chatKeys.set(chatId, key);
-    return key;
-  } catch {
-    return null;
-  }
+  if (!peer?.pubKey || !state.priv || !state.me) return Promise.resolve(null);
+  const p = K.deriveChatKey(state.priv, peer.pubKey, state.me.id, peer.id)
+    .then((key) => { state.chatKeys.set(chatId, key); return key; })
+    .catch(() => null)
+    .finally(() => state.chatKeyPromises.delete(chatId));
+  state.chatKeyPromises.set(chatId, p);
+  return p;
 }
 
 /* ключ кэша расшифровки — чат + сообщение, чтобы тексты не переезжали между чатами */
@@ -780,9 +848,10 @@ function showAuth() {
   closeNotifyNudge(false);
   resetCalls();
   if (state.ws) { state.ws.close(); state.ws = null; }
+  ensureStickerThumbs();
 }
 
-function showApp() {
+function showApp({ bootData = null, fromCache = false } = {}) {
   hideBoot();
   document.documentElement.dataset.screen = 'app';
   $('#auth').hidden = true;
@@ -790,11 +859,46 @@ function showApp() {
   avatarEl($('#me-avatar'), state.me, 'av-sm');
   $('#me-online').classList.add('on');
   fillProfile();
-  refreshStats().then(fillProfile);
-  loadNotifications().then((n) => { if (n) scheduleNotifyNudge(); });
   initReadQueue();
-  loadChats().catch(() => {});
-  prefetchStickersSoon();
+  if (fromCache) {
+    if (state.chats.length) {
+      renderChats();
+      if (state.priv) decryptPreviews();
+    }
+    prefetchStickersSoon({ fetchNetwork: false });
+    return;
+  }
+  if (bootData) {
+    if (bootData.notifications) {
+      applyNotificationsData(bootData.notifications);
+      scheduleNotifyNudge();
+    } else {
+      loadNotifications().then((n) => { if (n) scheduleNotifyNudge(); });
+    }
+    if (Array.isArray(bootData.chats)) {
+      applyChatsData(bootData.chats);
+    } else {
+      loadChats().catch(() => {});
+    }
+    if (bootData.stickers?.packs) {
+      applyStickersData(bootData.stickers.packs);
+      prefetchStickersSoon({ fetchNetwork: false });
+    } else {
+      prefetchStickersSoon();
+    }
+    if (bootData.activeChatId && Array.isArray(bootData.activeMessages)) {
+      const cid = Number(bootData.activeChatId);
+      const merged = mergeMessages(cid, bootData.activeMessages);
+      state.messages.set(cid, merged);
+      Promise.all(merged.map((m) => plainOf(cid, m))).catch(() => {});
+    }
+    prefetchTopChats();
+  } else {
+    if (!state.stats) refreshStats().then(fillProfile);
+    loadNotifications().then((n) => { if (n) scheduleNotifyNudge(); });
+    loadChats().catch(() => {});
+    prefetchStickersSoon();
+  }
   connectWs();
   connectCallWs();
 }
@@ -1155,16 +1259,11 @@ $('#auth-form').addEventListener('submit', async (e) => {
    счётчик непрочитанных перетрёт новый */
 let loadChatsSeq = 0;
 
-async function loadChats() {
-  const seq = ++loadChatsSeq;
-  const { chats } = await api('/api/chats');
-  if (seq !== loadChatsSeq) return;
-  /* каналы, открытые для просмотра без подписки, не теряем при обновлении списка */
+function applyChatsData(chats) {
+  if (!Array.isArray(chats)) return;
   const previews = state.chats.filter((c) => c.preview);
   const known = new Map(state.chats.map((c) => [c.id, c]));
   state.chats = chats;
-  /* запрос мог уйти раньше последнего сообщения из сокета: не откатываем
-     более свежее локальное превью и счётчик непрочитанных назад */
   for (const c of state.chats) {
     const prev = known.get(c.id);
     const prevLast = Number(prev?.lastMessage?.id) || 0;
@@ -1173,8 +1272,6 @@ async function loadChats() {
       c.lastMessage = prev.lastMessage;
       c.unread = prev.unread;
     }
-    /* прочтение только растёт: ответ, ушедший до события read, не должен
-       откатывать уже показанные две галочки назад */
     if (prev && Number(prev.peerRead) > Number(c.peerRead)) c.peerRead = prev.peerRead;
     if (prev?.clearedId) c.clearedId = prev.clearedId;
   }
@@ -1182,15 +1279,50 @@ async function loadChats() {
     if (!chats.some((c) => c.id === p.id)) state.chats.unshift(p);
   }
   for (const c of chats) if (c.peer) state.peers.set(c.id, c.peer);
-  /* API мог ответить раньше, чем presence: возвращаем свежий статус */
   applyStoredPresence();
   scheduleRenderChats();
-  /* сервер мог сообщить более свежие last_read/unread — не ждём перезахода */
   if (state.activeId) updateTicks(state.activeId);
   if (state.activeId) markRead(state.activeId);
   flushAllReads();
   decryptPreviews();
   refreshActiveHeader();
+  if (state.me) {
+    writeBootCache({
+      user: state.me,
+      stats: state.stats,
+      storage: state.storage,
+      chats: state.chats,
+      notifications: state.notify,
+      stickers: stickersFetched ? { packs: stickerPacks } : null,
+      snow: { snow: SNOW_ENABLED },
+    });
+  }
+}
+
+let topPrefetchDone = false;
+function prefetchTopChats() {
+  if (topPrefetchDone || !state.me) return;
+  topPrefetchDone = true;
+  const top = state.chats.filter((c) => !c.preview && !state.messages.has(c.id)).slice(0, 3);
+  if (!top.length) return;
+  const run = () => {
+    for (const c of top) {
+      loadChatMessages(c.id).then(() => {
+        const list = state.messages.get(c.id) || [];
+        return Promise.all(list.map((m) => plainOf(c.id, m)));
+      }).catch(() => {});
+    }
+  };
+  if (window.requestIdleCallback) requestIdleCallback(run, { timeout: 600 });
+  else setTimeout(run, 80);
+}
+
+async function loadChats() {
+  const seq = ++loadChatsSeq;
+  const { chats } = await api('/api/chats');
+  if (seq !== loadChatsSeq) return;
+  applyChatsData(chats);
+  prefetchTopChats();
 }
 
 function refreshActiveHeader() {
@@ -1291,22 +1423,20 @@ function mergeMessages(chatId, incoming) {
 async function decryptPreviews() {
   const label = MEDIA_LABEL;
   const pending = state.chats.filter((c) => c.lastMessage && !state.preview.has(c.id));
+  if (!pending.length) return;
   let changed = false;
-  /* по четыре чата за раз: длинный список не ждёт расшифровку по одному */
-  for (let i = 0; i < pending.length; i += 4) {
-    await Promise.all(pending.slice(i, i + 4).map(async (c) => {
-      if (state.preview.has(c.id)) return;
-      if (c.lastMessage.media) {
-        state.preview.set(c.id, label[c.lastMessage.media] || 'Вложение');
-        changed = true;
-        return;
-      }
-      if (!c.lastMessage.body) return;
-      const text = await plainOf(c.id, { id: `p${c.id}-${c.lastMessage.id}`, body: c.lastMessage.body });
-      state.preview.set(c.id, text);
+  await Promise.all(pending.map(async (c) => {
+    if (state.preview.has(c.id)) return;
+    if (c.lastMessage.media) {
+      state.preview.set(c.id, label[c.lastMessage.media] || 'Вложение');
       changed = true;
-    }));
-  }
+      return;
+    }
+    if (!c.lastMessage.body) return;
+    const text = await plainOf(c.id, { id: `p${c.id}-${c.lastMessage.id}`, body: c.lastMessage.body });
+    state.preview.set(c.id, text);
+    changed = true;
+  }));
   if (changed) scheduleRenderChats();
 }
 
@@ -1619,12 +1749,38 @@ const chatPrefetch = new Map();
 let openSeq = 0;
 let openingChatId = null;
 
+const chatSyncAt = new Map();
+function syncChatDelta(chatId, { force = false } = {}) {
+  const list = state.messages.get(chatId);
+  if (!list || !list.length) return Promise.resolve();
+  const nowMs = Date.now();
+  if (!force && nowMs - (chatSyncAt.get(chatId) || 0) < 2500) return Promise.resolve();
+  chatSyncAt.set(chatId, nowMs);
+  const lastId = list[list.length - 1].id;
+  return api(`/api/chats/${chatId}/messages?after=${lastId}`).then(async ({ messages }) => {
+    if (!messages?.length) return;
+    const before = state.messages.get(chatId) || [];
+    const merged = mergeMessages(chatId, messages);
+    if (merged.length === before.length) return;
+    state.messages.set(chatId, merged);
+    if (state.activeId === chatId && openingChatId !== chatId) {
+      const wrap = $('#messages');
+      const nearBottom = wrap.scrollHeight - wrap.scrollTop - wrap.clientHeight < 80;
+      await renderMessages(chatId, { keepScroll: !nearBottom });
+    }
+  }).catch(() => {});
+}
+
 function loadChatMessages(chatId) {
-  if (state.messages.has(chatId)) return Promise.resolve();
+  if (state.messages.has(chatId)) {
+    syncChatDelta(chatId);
+    return Promise.resolve();
+  }
   const pending = chatPrefetch.get(chatId);
   if (pending) return pending;
   const p = api(`/api/chats/${chatId}/messages`)
     .then(({ messages }) => {
+      chatSyncAt.set(chatId, Date.now());
       state.messages.set(chatId, mergeMessages(chatId, messages));
     })
     .finally(() => chatPrefetch.delete(chatId));
@@ -1642,6 +1798,7 @@ async function openChat(chatId) {
   const seq = ++openSeq;
   const prevActive = state.activeId;
   state.activeId = chatId;
+  saveLastChatId(chatId);
   openingChatId = chatId;
   closeChatMore();
   closeStickers();
@@ -1662,9 +1819,10 @@ async function openChat(chatId) {
     $('#peer-name').textContent = chat.title;
     $('#chat-lock').style.display = 'none';
     updateGroupStatus(chat);
-    /* имена над сообщениями берутся из списка участников: грузим его сразу,
-       но перед отрисовкой ждём — иначе у истории на первом открытии нет ников */
-    if (!chat.preview) membersReady = loadMembers(chatId).catch(() => {});
+    if (!chat.preview) {
+      const p = loadMembers(chatId).catch(() => {});
+      if (!state.members.has(chatId)) membersReady = p;
+    }
   } else if (peer) {
     avatarEl($('#peer-avatar'), peer, 'av-sm');
     $('#peer-name').textContent = peer.displayName || peer.username;
@@ -1681,7 +1839,8 @@ async function openChat(chatId) {
   /* чат показываем только после того, как сообщения загружены и расшифрованы:
      так нет ни пустых обоев, ни старых сообщений другого чата */
   try {
-    await loadChatMessages(chatId);
+    if (state.messages.has(chatId)) syncChatDelta(chatId);
+    else await loadChatMessages(chatId);
   } catch {
     if (openingChatId === chatId) openingChatId = null;
     if (seq === openSeq && state.activeId === chatId) toast('Не удалось загрузить сообщения');
@@ -1874,30 +2033,37 @@ const ICONS = {
   smile: { stroke: ['M12 3.7a8.3 8.3 0 1 0 0 16.6 8.3 8.3 0 0 0 0-16.6Z', 'M9 10h.01', 'M15 10h.01', 'M8.6 13.5a4.2 4.2 0 0 0 6.8 0'] },
 };
 
+const ICON_CACHE = new Map();
 function icon(name, cls = '') {
-  const spec = ICONS[name] || { stroke: [] };
-  const svg = document.createElementNS(SVGNS, 'svg');
-  svg.setAttribute('viewBox', '0 0 24 24');
-  svg.setAttribute('class', `ico${cls ? ' ' + cls : ''}`);
-  svg.setAttribute('aria-hidden', 'true');
-  svg.setAttribute('fill', 'none');
-  for (const d of spec.fill || []) {
-    const p = document.createElementNS(SVGNS, 'path');
-    p.setAttribute('d', d);
-    p.setAttribute('fill', 'currentColor');
-    if (spec.fillRule) p.setAttribute('fill-rule', spec.fillRule);
-    svg.append(p);
+  let tpl = ICON_CACHE.get(name);
+  if (!tpl) {
+    const spec = ICONS[name] || { stroke: [] };
+    tpl = document.createElementNS(SVGNS, 'svg');
+    tpl.setAttribute('viewBox', '0 0 24 24');
+    tpl.setAttribute('class', 'ico');
+    tpl.setAttribute('aria-hidden', 'true');
+    tpl.setAttribute('fill', 'none');
+    for (const d of spec.fill || []) {
+      const p = document.createElementNS(SVGNS, 'path');
+      p.setAttribute('d', d);
+      p.setAttribute('fill', 'currentColor');
+      if (spec.fillRule) p.setAttribute('fill-rule', spec.fillRule);
+      tpl.append(p);
+    }
+    for (const d of spec.stroke || []) {
+      const p = document.createElementNS(SVGNS, 'path');
+      p.setAttribute('d', d);
+      p.setAttribute('fill', 'none');
+      p.setAttribute('stroke', 'currentColor');
+      p.setAttribute('stroke-width', name === 'checks' ? '1.9' : spec.wide ? '2.6' : '1.7');
+      p.setAttribute('stroke-linecap', 'round');
+      p.setAttribute('stroke-linejoin', 'round');
+      tpl.append(p);
+    }
+    ICON_CACHE.set(name, tpl);
   }
-  for (const d of spec.stroke || []) {
-    const p = document.createElementNS(SVGNS, 'path');
-    p.setAttribute('d', d);
-    p.setAttribute('fill', 'none');
-    p.setAttribute('stroke', 'currentColor');
-    p.setAttribute('stroke-width', name === 'checks' ? '1.9' : spec.wide ? '2.6' : '1.7');
-    p.setAttribute('stroke-linecap', 'round');
-    p.setAttribute('stroke-linejoin', 'round');
-    svg.append(p);
-  }
+  const svg = tpl.cloneNode(true);
+  if (cls) svg.setAttribute('class', `ico ${cls}`);
   return svg;
 }
 
@@ -1924,6 +2090,7 @@ function imageNode(chatId, media, onOpen, grid = false) {
   const img = document.createElement('img');
   img.alt = '';
   img.loading = 'lazy';
+  img.decoding = 'async';
   img.addEventListener('load', () => { ph.remove(); img.classList.add('on'); });
   box.append(ph, img);
   box.__load = async () => {
@@ -2714,7 +2881,9 @@ $('#lightbox').addEventListener('click', (e) => { if (e.target.id === 'lightbox'
 
 /* ------------------------------------------------- отметки о прочтении */
 
-function ticksEl(read) {
+let TICKS_TPL_0 = null;
+let TICKS_TPL_1 = null;
+function makeTicksTpl(read) {
   const s = document.createElement('span');
   s.className = 'ticks' + (read ? ' read' : '');
   s.title = read ? 'прочитано' : 'отправлено';
@@ -2733,6 +2902,10 @@ function ticksEl(read) {
   }
   s.append(svg);
   return s;
+}
+function ticksEl(read) {
+  if (read) return (TICKS_TPL_1 || (TICKS_TPL_1 = makeTicksTpl(true))).cloneNode(true);
+  return (TICKS_TPL_0 || (TICKS_TPL_0 = makeTicksTpl(false))).cloneNode(true);
 }
 
 /* форму видно по одному id, даже если сам набор уже удалён:
@@ -2753,6 +2926,7 @@ function stickerNode(id) {
   img.src = `/stickers/${encodeURIComponent(id)}.webp`;
   img.alt = 'Стикер';
   img.draggable = false;
+  img.decoding = 'async';
   return img;
 }
 
@@ -2833,7 +3007,9 @@ function messageNodes(chatId, list, texts, isChannelChat, seed = {}, animate = t
     } else {
       const t = document.createElement('span');
       t.className = 'txt';
-      fillMentions(t, texts[idx] || '');
+      const bodyTxt = texts[idx] || '';
+      fillMentions(t, bodyTxt);
+      if (EMOJI_QUICK_RE.test(bodyTxt)) paintEmoji(t);
       el.append(t);
     }
     el.append(messageMeta(chatId, m, chat));
@@ -2845,6 +3021,21 @@ function messageNodes(chatId, list, texts, isChannelChat, seed = {}, animate = t
   return { frag, lastDay, lastSender, lastTs };
 }
 
+function cachedTextsIfReady(chatId, list) {
+  const out = new Array(list.length);
+  for (let i = 0; i < list.length; i++) {
+    const m = list[i];
+    if (!K.isEncrypted(m.body)) {
+      out[i] = m.body;
+    } else {
+      const hit = state.plain.get(plainKey(chatId, m.id));
+      if (hit === undefined) return null;
+      out[i] = hit;
+    }
+  }
+  return out;
+}
+
 async function renderMessages(chatId, { keepScroll = false, reveal = false } = {}) {
   const token = ++renderSeq;
   if (chatId !== state.activeId) return false;
@@ -2852,12 +3043,14 @@ async function renderMessages(chatId, { keepScroll = false, reveal = false } = {
   const list = [...(state.messages.get(chatId) || [])];
   const isChannelChat = state.chats.find((c) => c.id === chatId)?.type === 'channel';
   renderActiveChatId = chatId;
-  let texts;
-  try {
-    texts = await Promise.all(list.map((m) => plainOf(chatId, m)));
-  } catch {
-    if (token === renderSeq) renderActiveChatId = null;
-    return false;
+  let texts = cachedTextsIfReady(chatId, list);
+  if (!texts) {
+    try {
+      texts = await Promise.all(list.map((m) => plainOf(chatId, m)));
+    } catch {
+      if (token === renderSeq) renderActiveChatId = null;
+      return false;
+    }
   }
   if (token !== renderSeq || chatId !== state.activeId) {
     if (token === renderSeq) renderActiveChatId = null;
@@ -3067,7 +3260,9 @@ async function appendMessage(chatId, m) {
   } else {
     const t = document.createElement('span');
     t.className = 'txt';
-    fillMentions(t, text || '');
+    const bodyTxt = text || '';
+    fillMentions(t, bodyTxt);
+    if (EMOJI_QUICK_RE.test(bodyTxt)) paintEmoji(t);
     el.append(t);
   }
   el.append(messageMeta(chatId, m, chat));
@@ -3811,6 +4006,22 @@ function buildStickerPackMap() {
   return map;
 }
 
+function applyStickersData(raw) {
+  if (!stickerPacksApply(raw, { cache: true })) return false;
+  stickersFetched = true;
+  stickersFetchedAt = Date.now();
+  ensureStickerTab();
+  if (window.PAPUZ_STICKER_THUMBS || !stickerPanel.hidden) {
+    renderStickerPane();
+  } else {
+    ensureStickerThumbs().then(() => {
+      if (!stickersReady) renderStickerPane();
+    });
+  }
+  renderStickerPack();
+  return true;
+}
+
 function stickerPacksApply(raw, { cache = false } = {}) {
   const list = normalizeStickerPacks(raw);
   if (!list.length) return false;
@@ -3863,6 +4074,8 @@ function renderStickerTabs() {
     if (tab.thumb) {
       const img = document.createElement('img');
       if (isRoundSticker(tab.thumb)) img.classList.add('is-round');
+      img.dataset.stickerThumb = tab.thumb;
+      img.decoding = 'async';
       img.src = stickerThumbSrc(tab.thumb);
       stickerImgFallback(img, tab.thumb);
       img.alt = '';
@@ -3879,9 +4092,41 @@ function renderStickerTabs() {
   row.replaceChildren(frag);
 }
 
+let stickerThumbsPromise = null;
+function upgradeStickerThumbsDom() {
+  const map = window.PAPUZ_STICKER_THUMBS;
+  if (!map) return;
+  for (const img of document.querySelectorAll('img[data-sticker-thumb]')) {
+    const id = img.dataset.stickerThumb;
+    const dataUrl = map[id];
+    if (dataUrl && img.src !== dataUrl) {
+      img.src = dataUrl;
+      img.decode?.().catch(() => {});
+    }
+  }
+}
+function ensureStickerThumbs() {
+  if (window.PAPUZ_STICKER_THUMBS) return Promise.resolve(true);
+  if (stickerThumbsPromise) return stickerThumbsPromise;
+  stickerThumbsPromise = new Promise((resolve) => {
+    const sc = document.createElement('script');
+    sc.src = `/sticker-thumbs.js?v=${ASSET_V}`;
+    sc.async = true;
+    sc.onload = () => {
+      upgradeStickerThumbsDom();
+      resolve(true);
+    };
+    sc.onerror = () => resolve(false);
+    document.head.append(sc);
+  });
+  return stickerThumbsPromise;
+}
+
 function stickerThumbSrc(id) {
-  return (window.PAPUZ_STICKER_THUMBS || {})[id]
-    || `/stickers/thumbs/${encodeURIComponent(id)}.webp`;
+  const map = window.PAPUZ_STICKER_THUMBS;
+  if (map && map[id]) return map[id];
+  if (/^[1-8]$/.test(String(id))) return `/stickers/${encodeURIComponent(id)}.webp`;
+  return `/stickers/thumbs/${encodeURIComponent(id)}.webp`;
 }
 
 /* если для стикера ещё нет миниатюры, показываем полноразмерный файл */
@@ -3901,6 +4146,8 @@ function stickerButton(id, cls = 'sticker-item') {
   b.setAttribute('aria-label', `Стикер ${id}`);
   const img = document.createElement('img');
   if (isRoundSticker(id)) img.classList.add('is-round');
+  img.dataset.stickerThumb = id;
+  img.decoding = 'async';
   /* маленькие миниатюры уже внутри страницы: панель не ждёт сеть */
   img.src = stickerThumbSrc(id);
   stickerImgFallback(img, id);
@@ -4989,9 +5236,32 @@ $('#sticker-files')?.addEventListener('change', async (e) => {
 
 /* набор маленький — прогреваем сразу, как только показали приложение;
    из кэша панель заполняется синхронно, сеть только обновляет список */
-function prefetchStickersSoon() {
+function prefetchStickersSoon({ fetchNetwork = true } = {}) {
+  const thumbsReady = ensureStickerThumbs();
+  if (!fetchNetwork) {
+    ensureStickerTab();
+    if (!stickersReady) {
+      const cached = stickerCacheRead();
+      if (cached) stickerPacksApply(cached);
+      ensureStickerTab();
+      if (window.PAPUZ_STICKER_THUMBS) {
+        renderStickerPane();
+      } else {
+        thumbsReady.then(() => {
+          if (!stickersReady) renderStickerPane();
+        });
+      }
+    }
+    return;
+  }
   if (stickersReady || stickersFetched || stickersRequest) return;
-  loadStickerPanel();
+  if (window.PAPUZ_STICKER_THUMBS) {
+    loadStickerPanel();
+  } else {
+    thumbsReady.then(() => {
+      if (!stickersReady && !stickersFetched && !stickersRequest) loadStickerPanel();
+    });
+  }
 }
 
 /* не даём кнопке забрать фокус до click: иначе клавиатура начнёт
@@ -6674,17 +6944,22 @@ function renderNotifications() {
   syncChatNotify();
 }
 
+function applyNotificationsData(data) {
+  if (!data) return null;
+  state.notify = data;
+  if (state.notify.telegram?.active) {
+    state.notifyCode = null;
+    clearInterval(state.notifyPoll);
+    state.notifyPoll = null;
+  }
+  renderNotifications();
+  if (state.notifyCode) startNotifyPoll();
+  return state.notify;
+}
+
 async function loadNotifications({ quiet = true } = {}) {
   try {
-    state.notify = await api('/api/me/notifications');
-    if (state.notify.telegram?.active) {
-      state.notifyCode = null;
-      clearInterval(state.notifyPoll);
-      state.notifyPoll = null;
-    }
-    renderNotifications();
-    if (state.notifyCode) startNotifyPoll();
-    return state.notify;
+    return applyNotificationsData(await api('/api/me/notifications'));
   } catch (err) {
     if (!quiet) toast(err.message);
   }
@@ -7140,8 +7415,11 @@ function resetClientState() {
   state.peers.clear();
   state.presenceSnapshot.clear();
   state.chatKeys.clear();
+  state.chatKeyPromises.clear();
   state.plain.clear();
   state.preview.clear();
+  chatSyncAt.clear();
+  topPrefetchDone = false;
   state.members.clear();
   closeNewSheet();
   closeGroupSheet();
@@ -7162,6 +7440,7 @@ function resetClientState() {
 }
 
 $('#btn-logout').addEventListener('click', async () => {
+  clearBootCache();
   await api('/api/logout', { method: 'POST' }).catch(() => {});
   resetClientState();
   showAuth();
@@ -7225,7 +7504,10 @@ async function resyncActiveChat() {
   if (!chatId) return;
   const seq = ++resyncSeq;
   try {
-    const { messages } = await api(`/api/chats/${chatId}/messages`);
+    const existing = state.messages.get(chatId) || [];
+    const lastId = existing.length ? existing[existing.length - 1].id : 0;
+    const qs = lastId ? `?after=${lastId}` : '';
+    const { messages } = await api(`/api/chats/${chatId}/messages${qs}`);
     if (seq !== resyncSeq || state.activeId !== chatId) return;
     const before = state.messages.get(chatId) || [];
     const merged = mergeMessages(chatId, messages);
@@ -7769,7 +8051,7 @@ function connectCallWs() {
   ws.addEventListener('open', () => {
     if (call.ws !== ws) return;
     call.wsRetry = 0;
-    loadCallIce();
+    setTimeout(() => { if (state.me) loadCallIce(); }, 5000);
     if (call.id && call.state !== 'idle') sendCall({ type: 'rejoin', callId: call.id });
   });
   ws.addEventListener('message', onCallSignal);
@@ -8342,6 +8624,7 @@ function onCallIncoming(msg) {
   openCallUi('ringing');
   /* поднимаем звонковый сокет сразу: сигнал мог прийти обычным сокетом */
   connectCallWs();
+  loadCallIce();
   startRingtone();
   acquireCallWake();
   sendCall({ type: 'ringing', callId: call.id });
@@ -8365,6 +8648,7 @@ async function startCall(peer) {
     }
   }
   closePeerSheet();
+  loadCallIce();
   call.state = 'calling';
   call.role = 'caller';
   call.peer = peer;
@@ -8758,21 +9042,45 @@ document.addEventListener('visibilitychange', async () => {
 
 /* -------------------------------------------------------------- эмодзи */
 
+const EMOJI_QUICK_RE = /[\u203C-\u3299\u20E3\uD83C-\uDBFF]/;
 const EMOJI_OPTS = {
   base: '/emoji/',
   folder: 'svg',
   ext: '.svg',
   className: 'emoji',
-  attributes: () => ({ draggable: 'false' }),
+  attributes: () => ({ draggable: 'false', decoding: 'async' }),
 };
 
+const twemojiBacklog = new Set();
+let emojiMutating = false;
+
 function paintEmoji(root) {
-  if (!window.twemoji || !root) return;
-  try { window.twemoji.parse(root, EMOJI_OPTS); } catch { /* не критично */ }
+  if (!root) return;
+  const txt = root.textContent;
+  if (!txt || !EMOJI_QUICK_RE.test(txt)) return;
+  if (!window.twemoji) {
+    twemojiBacklog.add(root);
+    return;
+  }
+  emojiMutating = true;
+  try { window.twemoji.parse(root, EMOJI_OPTS); } catch { /* не критично */ } finally { emojiMutating = false; }
+}
+
+function flushTwemojiBacklog() {
+  if (!window.twemoji || !twemojiBacklog.size) return;
+  for (const node of twemojiBacklog) {
+    if (node.isConnected) paintEmoji(node);
+  }
+  twemojiBacklog.clear();
+}
+if (!window.twemoji) {
+  const twEl = document.querySelector('script[src*="twemoji"]');
+  twEl?.addEventListener('load', flushTwemojiBacklog, { once: true });
+  document.addEventListener('DOMContentLoaded', flushTwemojiBacklog, { once: true });
 }
 
 /* в поля ввода и служебные блоки не лезем: там текст должен остаться текстом */
-const EMOJI_SKIP = 'textarea,input,script,style,select,iframe,noscript,pre,code,[contenteditable="true"]';
+const EMOJI_SKIP = 'svg,textarea,input,script,style,select,iframe,noscript,pre,code,[contenteditable="true"]';
 
 function emojiAllowed(node) {
   if (!node || node.nodeType !== 1) return false;
@@ -8784,6 +9092,8 @@ let emojiQueued = false;
 
 function queueEmoji(node) {
   if (!emojiAllowed(node)) return;
+  const txt = node.textContent;
+  if (!txt || !EMOJI_QUICK_RE.test(txt)) return;
   emojiPending.add(node);
   if (emojiQueued) return;
   emojiQueued = true;
@@ -8791,8 +9101,6 @@ function queueEmoji(node) {
     emojiQueued = false;
     let list = [...emojiPending].filter((n) => n.isConnected && emojiAllowed(n) && !n.matches('img.emoji'));
     emojiPending.clear();
-    /* если за кадр добавилась целая лента, разбираем общий контейнер
-       один раз, а не каждый пузырь по отдельности */
     list = list.filter((n) => !list.some((other) => other !== n && other.contains(n)));
     if (list.length > 6) {
       const root = list[0].closest('#messages, #chat-list, .sheet-panel, .users-page, .aud-panel');
@@ -8803,16 +9111,21 @@ function queueEmoji(node) {
 }
 
 function watchEmoji() {
-  paintEmoji(document.body);
   new MutationObserver((records) => {
+    if (emojiMutating) return;
     for (const r of records) {
       if (r.type === 'characterData') {
-        queueEmoji(r.target.parentNode);
+        if (r.target.nodeValue && EMOJI_QUICK_RE.test(r.target.nodeValue)) {
+          queueEmoji(r.target.parentNode);
+        }
         continue;
       }
       for (const n of r.addedNodes) {
-        if (n.nodeType === 3) queueEmoji(n.parentNode);
-        else if (n.nodeType === 1) queueEmoji(n);
+        if (n.nodeType === 3) {
+          if (n.nodeValue && EMOJI_QUICK_RE.test(n.nodeValue)) queueEmoji(n.parentNode);
+        } else if (n.nodeType === 1 && !n.classList?.contains('emoji') && n.tagName !== 'svg' && n.tagName !== 'SVG') {
+          queueEmoji(n);
+        }
       }
     }
   }).observe(document.body, { childList: true, subtree: true, characterData: true });
@@ -9004,39 +9317,105 @@ $('#msg-input').addEventListener('focus', cancelKbClose);
 /* --------------------------------------------------------------- старт */
 
 (async function boot() {
+  let cacheShown = false;
+  const nick = routeNick();
+  const cached = !nick ? initialBootCache : null;
+  const privEarly = cached?.uid ? loadPriv(cached.uid).catch(() => null) : null;
+
   try {
-    const data = await api('/api/me');
+    let settled = false;
+    if (cached && cached.user?.id) {
+      state.me = cached.user;
+      state.stats = cached.stats;
+      state.storage = cached.storage;
+      if (cached.snow) applySnowData(cached.snow);
+      if (Array.isArray(cached.chats)) {
+        state.chats = cached.chats;
+        for (const c of cached.chats) if (c.peer) state.peers.set(c.id, c.peer);
+      }
+      if (cached.notifications) applyNotificationsData(cached.notifications);
+      if (cached.stickers?.packs) stickerPacksApply(cached.stickers.packs);
+      cacheShown = true;
+      showApp({ fromCache: true });
+      privEarly?.then((priv) => {
+        if (settled || !priv) return;
+        state.priv = priv;
+        decryptPreviews();
+      }).catch(() => {});
+    }
+
+    const data = await initialBootFetch;
+    settled = true;
+    if (!data) throw new Error('boot failed');
+
+    if (data.snow) applySnowData(data.snow);
+    else applySnow();
+
     if (!data.user) {
-      const nick = routeNick();
+      clearBootCache();
+      if (cacheShown) resetClientState();
       if (nick && await openRoute(nick)) return;
       showAuth();
-      loadAnnounce();
+      if (data.announce) showAnnounceData(data.announce);
       return;
     }
+
     state.me = data.user;
     state.stats = data.stats;
-    state.priv = await loadPriv(data.user.id);
+    state.storage = data.storage;
+
+    if (!state.priv || cached?.uid !== data.user.id) {
+      state.priv = (privEarly && cached?.uid === data.user.id)
+        ? await privEarly
+        : await loadPriv(data.user.id);
+    }
+
     if (!state.priv) {
-      // ключей на этом устройстве нет — нужен пароль
+      clearBootCache();
+      if (cacheShown) resetClientState();
       showAuth();
       $('#f-username').value = data.user.username;
       const err = $('#auth-error');
       err.textContent = 'Ключи шифрования не найдены на этом устройстве — войди заново';
       err.classList.add('show');
-      loadAnnounce();
+      if (data.announce) showAnnounceData(data.announce);
       return;
     }
-    showApp();
-    const nick = routeNick();
-    if (nick) {
-      if (!(await openRoute(nick))) loadAnnounce();
+
+    if (!cacheShown) {
+      showApp({ bootData: data });
     } else {
-      loadAnnounce();
+      fillProfile();
+      if (data.notifications) {
+        applyNotificationsData(data.notifications);
+        scheduleNotifyNudge();
+      }
+      if (Array.isArray(data.chats)) applyChatsData(data.chats);
+      if (data.stickers?.packs) applyStickersData(data.stickers.packs);
+      if (data.activeChatId && Array.isArray(data.activeMessages)) {
+        const cid = Number(data.activeChatId);
+        const merged = mergeMessages(cid, data.activeMessages);
+        state.messages.set(cid, merged);
+        Promise.all(merged.map((m) => plainOf(cid, m))).catch(() => {});
+      }
+      prefetchTopChats();
+      connectWs();
+      connectCallWs();
+    }
+
+    writeBootCache(data);
+
+    if (nick) {
+      if (!(await openRoute(nick)) && data.announce) showAnnounceData(data.announce);
+    } else if (data.announce) {
+      showAnnounceData(data.announce);
     }
   } catch {
-    const nick = routeNick();
+    clearBootCache();
+    if (cacheShown) resetClientState();
     if (nick && await openRoute(nick)) return;
     showAuth();
+    loadSnow();
     loadAnnounce();
   }
 })();
@@ -9221,65 +9600,81 @@ $('#msg-input').addEventListener('focus', cancelKbClose);
       return;
     }
 
-    /* меню прикрепления: на время показа тянем стекло до его верха,
-       чтобы под меню была та же размытая копия, что и под полем */
-    const stripBottom = strip.getBoundingClientRect().bottom;
+    /* все замеры до записи стилей — чтобы не вызывать лишний reflow */
+    const baseRect = strip.getBoundingClientRect();
     let menuRect = null;
     if (attachMenu && !attachMenu.hidden && attachMenu.getClientRects().length) {
       const mb = attachMenu.getBoundingClientRect();
       if (mb.width > 2 && mb.height > 2) menuRect = mb;
     }
-    if (menuRect) {
-      const h = `${Math.ceil(stripBottom - menuRect.top + 2)}px`;
-      if (strip.style.height !== h) strip.style.height = h;
-    } else if (strip.style.height) {
-      strip.style.height = '';
-    }
+    const targetHNum = menuRect ? Math.ceil(baseRect.bottom - menuRect.top + 2) : 0;
+    const targetH = targetHNum ? `${targetHNum}px` : '';
+    const rect = menuRect
+      ? { left: baseRect.left, right: baseRect.right, bottom: baseRect.bottom, width: baseRect.width, top: baseRect.bottom - targetHNum, height: targetHNum }
+      : (strip.style.height ? null : baseRect);
 
-    const rect = strip.getBoundingClientRect();
-    if (rect.width < 2 || rect.height < 2) return;
-    if (!maskFor(rect, menuRect)) {
+    const chat = document.querySelector('.chat-scroll');
+    const listRect = list.getBoundingClientRect();
+    const chatRect = chat ? chat.getBoundingClientRect() : null;
+    const items = intro();
+    const cs = getComputedStyle(list);
+    const padTop = parseFloat(cs.paddingTop) || 0;
+    const listPad = cs.padding;
+    const listW = list.clientWidth;
+
+    if (strip.style.height !== targetH) strip.style.height = targetH;
+    const effRect = rect || strip.getBoundingClientRect();
+    if (effRect.width < 2 || effRect.height < 2) return;
+    if (!maskFor(effRect, menuRect)) {
       strip.hidden = true;
       return;
     }
 
-    const chat = document.querySelector('.chat-scroll');
-    const listRect = list.getBoundingClientRect();
-    if (!chat || listRect.height < 2) return;
-    buildWall(rect, chat.getBoundingClientRect());
+    if (!chatRect || listRect.height < 2) return;
+    buildWall(effRect, chatRect);
 
-    /* окно копии: строки, которые могут попасть под полосу */
-    const items = intro();
-    const band = list.scrollTop + listRect.height - rect.height;
+    /* окно копии: двоичный поиск начала диапазона [from, to] */
+    const band = list.scrollTop + listRect.height - effRect.height;
     const from = band - SLACK;
-    const to = band + rect.height + SLACK;
-    const picked = [];
+    const to = band + effRect.height + SLACK;
+    let lo = 0;
+    let hi = items.length - 1;
     let first = -1;
-    for (let i = 0; i < items.length; i++) {
-      if (items[i].bottom < from) continue;
-      if (items[i].top > to) break;
-      if (first < 0) first = i;
-      picked.push(items[i].el);
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (items[mid].bottom >= from) {
+        first = mid;
+        hi = mid - 1;
+      } else {
+        lo = mid + 1;
+      }
     }
-    if (first < 0) {
+    if (first < 0 || items[first].top > to) {
       shift.classList.remove('on');
       clone = null;
       return;
     }
 
-    const cs = getComputedStyle(list);
-    const padTop = parseFloat(cs.paddingTop) || 0;
-    const mt = parseFloat(getComputedStyle(items[first].el).marginTop) || 0;
+    const mt = items[first].el.classList.contains('msg') && !items[first].el.classList.contains('same')
+      ? 9
+      : (parseFloat(getComputedStyle(items[first].el).marginTop) || 0);
     const realTop = listRect.top + (items[first].top - list.scrollTop);
 
     const c = document.createElement('div');
     c.className = 'messages glass-list';
-    c.innerHTML = picked.map((el) => el.outerHTML).join('');
-    for (const el of c.querySelectorAll('[id]')) el.removeAttribute('id');
-    c.style.left = `${listRect.left - rect.left}px`;
-    c.style.top = `${realTop - padTop - mt - (rect.top - PAD)}px`;
-    c.style.width = `${list.clientWidth}px`;
-    c.style.padding = cs.padding;
+    const frag = document.createDocumentFragment();
+    for (let i = first; i < items.length; i++) {
+      if (items[i].top > to) break;
+      const cloned = items[i].el.cloneNode(true);
+      if (cloned.id) cloned.removeAttribute('id');
+      for (const el of cloned.querySelectorAll('[id]')) el.removeAttribute('id');
+      frag.append(cloned);
+    }
+    c.append(frag);
+    c.style.left = `${listRect.left - effRect.left}px`;
+    c.style.top = `${realTop - padTop - mt - (effRect.top - PAD)}px`;
+    c.style.width = `${listW}px`;
+    c.style.padding = listPad;
     c.style.overflow = 'visible';
     c.style.transform = 'translate3d(0,0,0)';
     shift.replaceChildren(c);
@@ -9327,7 +9722,15 @@ $('#msg-input').addEventListener('focus', cancelKbClose);
   list.addEventListener('scroll', onScroll, { passive: true });
   list.addEventListener('touchmove', onScroll, { passive: true });
 
-  new MutationObserver(() => invalidate(90)).observe(list, {
+  new MutationObserver((records) => {
+    for (const r of records) {
+      const t = r.target;
+      if (t && t.nodeType === 1 && (t.closest?.('.meta') || t.classList?.contains('ph'))) continue;
+      if (r.type === 'characterData' && r.target?.parentElement?.closest?.('.meta')) continue;
+      invalidate(90);
+      return;
+    }
+  }).observe(list, {
     childList: true,
     subtree: true,
     characterData: true,

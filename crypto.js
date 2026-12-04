@@ -4,8 +4,21 @@ export const KDF_ITER = 600000;
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 
-const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
-const b64d = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+const b64 = (buf) => {
+  const bytes = new Uint8Array(buf);
+  if (bytes.length < 8192) return btoa(String.fromCharCode(...bytes));
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 8192) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  }
+  return btoa(bin);
+};
+const b64d = (s) => {
+  const bin = atob(s);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+};
 
 /* ------------------------------------------------------------ пароль → ключ */
 
