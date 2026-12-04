@@ -669,6 +669,10 @@ html[data-theme="sakura"] .snow i b{--snow-ink:#bcd8e6;--snow-glow:rgba(110,145,
 .sticker-img{width:min(180px,46vw);height:min(180px,46vw);object-fit:contain;display:block;
   filter:drop-shadow(0 3px 8px rgba(0,0,0,.22));cursor:pointer;
   -webkit-tap-highlight-color:transparent}
+/* наборы с закруглёнными краями: форма видна по префиксу rd_ в id */
+.sticker-img.is-round{border-radius:22%}
+.sticker-tab img.is-round,.sticker-item img.is-round,.sp-item img.is-round,
+.sp-thumb img.is-round,.sticker-own-thumb img.is-round{border-radius:22%}
 
 /* панель стикеров: снизу во всю ширину, как клавиатура в ТГ;
    композер при открытии поднимается над ней */
@@ -773,8 +777,12 @@ html #chat-body.stickers-open .sticker-list{height:auto;max-height:none;align-co
   border-radius:14px;background:var(--sheet-bg);border:1px solid var(--line-strong);
   box-shadow:0 18px 40px -18px rgba(0,0,0,.8);animation:fadeIn .16s ease both}
 .sp-menu[hidden]{display:none}
-.sp-menu-del{width:100%;height:38px;padding:0 12px;border:0;border-radius:10px;background:none;
-  color:var(--danger);font-size:13.5px;text-align:left}
+.sp-menu-add,.sp-menu-del{width:100%;height:38px;padding:0 12px;border:0;border-radius:10px;background:none;
+  font:inherit;font-size:13.5px;text-align:left}
+.sp-menu-add{color:var(--ink)}
+.sp-menu-add:hover{background:var(--panel-2)}
+.sp-menu-add[hidden]{display:none}
+.sp-menu-del{color:var(--danger)}
 .sp-menu-del:hover{background:var(--panel-2)}
 .sp-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));
   grid-auto-rows:max-content;gap:5px;
@@ -1347,6 +1355,108 @@ html[data-route][data-route-guest="1"] .sheet-close{display:none}
   margin:18px 0 2px;text-align:center;
   font-size:10.5px;letter-spacing:.05em;color:var(--muted-2);
 }
+
+/* ------------------------------------------- стикеры в настройках */
+.sticker-need{
+  display:flex;flex-direction:column;align-items:flex-start;gap:7px;
+  padding:18px;margin:4px 0 16px;border-radius:18px;
+  background:var(--section-bg);border:1px dashed var(--line-strong);
+}
+.sticker-need[hidden]{display:none}
+.sticker-need-ico{
+  width:40px;height:40px;display:grid;place-items:center;margin-bottom:2px;
+  border-radius:13px;color:var(--mint);
+  background:var(--accent-soft);border:1px solid var(--accent-soft-line);
+}
+.sticker-need-title{margin:0;font-size:14.5px;line-height:1.35;color:var(--ink)}
+.sticker-need-text{margin:0;font-size:12px;line-height:1.5;color:var(--muted-2)}
+.sticker-need-btn{width:100%;margin-top:6px;height:42px;font-size:13.5px}
+
+.sticker-new-card{
+  padding:13px;margin:0 0 12px;border-radius:18px;
+  background:var(--card-bg);border:1px solid var(--line);box-shadow:var(--card-inset);
+}
+.sticker-new-name{margin-bottom:10px}
+.sticker-shape{
+  display:flex;gap:5px;padding:4px;border-radius:14px;
+  background:var(--panel-2);border:1px solid var(--line);
+}
+.sticker-shape-btn{
+  flex:1;height:36px;border:0;border-radius:11px;background:none;
+  color:var(--muted);font:inherit;font-size:12px;
+  transition:background .16s var(--ease),color .16s var(--ease);
+}
+.sticker-shape-btn.is-active{background:var(--seg-active);color:var(--ink)}
+.sticker-pick-sub{margin:10px 2px 0;font-size:11.5px;color:var(--muted-2)}
+.sticker-new-actions{display:flex;gap:8px;margin-top:10px}
+.sticker-new-actions .btn{flex:1;height:42px;font-size:13.5px}
+
+.sticker-import-card{
+  display:flex;align-items:flex-start;gap:12px;padding:13px;margin:0 0 16px;
+  border-radius:18px;background:var(--card-bg);border:1px solid var(--line);
+  box-shadow:var(--card-inset);
+}
+.sticker-import-ico{
+  width:40px;height:40px;flex:none;display:grid;place-items:center;border-radius:13px;
+  color:var(--mint);background:var(--accent-soft);border:1px solid var(--accent-soft-line);
+  font-size:10.5px;font-weight:600;letter-spacing:.02em;
+}
+.sticker-import-body{flex:1;min-width:0}
+.sticker-import-title{margin:0;font-size:13.5px;color:var(--ink)}
+.sticker-import-text{margin:3px 0 8px;font-size:11.5px;line-height:1.45;color:var(--muted-2)}
+.sticker-import-text b{color:var(--ink);font-weight:500;overflow-wrap:anywhere}
+.sticker-import-btn{
+  display:inline-flex;align-items:center;height:32px;padding:0 13px;border-radius:10px;
+  font-size:12px;color:var(--ink);background:var(--panel-2);
+  border:1px solid var(--line-strong);text-decoration:none;
+}
+.sticker-import-btn:hover{background:var(--panel)}
+
+.sticker-own-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:2px 0 8px}
+.sticker-own-head .set-lead{margin:0}
+.sticker-own-refresh{
+  height:28px;padding:0 10px;border:1px solid var(--line);border-radius:9px;
+  background:var(--panel);color:var(--muted);font:inherit;font-size:11.5px;
+}
+.sticker-own-refresh:hover{color:var(--ink);background:var(--panel-2)}
+.sticker-own-list{display:flex;flex-direction:column;gap:7px}
+.sticker-own-row{
+  display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:15px;
+  background:var(--card-bg);border:1px solid var(--line);box-shadow:var(--card-inset);
+}
+.sticker-own-thumb{
+  width:38px;height:38px;flex:none;display:grid;place-items:center;border-radius:11px;
+  background:var(--panel);overflow:hidden;
+}
+.sticker-own-thumb img{width:100%;height:100%;object-fit:contain}
+.sticker-own-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.sticker-own-title{
+  font-size:13.5px;color:var(--ink);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.sticker-own-sub{
+  font-size:11px;color:var(--muted-2);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.sticker-own-actions{display:flex;align-items:center;gap:4px;flex:none}
+.sticker-own-add{
+  height:30px;padding:0 9px;border:1px solid var(--line-strong);border-radius:9px;
+  background:var(--panel);color:var(--ink);font:inherit;font-size:11.5px;
+}
+.sticker-own-add:hover{background:var(--panel-2)}
+.sticker-own-del{
+  width:32px;height:32px;display:grid;place-items:center;border:0;border-radius:9px;
+  background:none;color:var(--muted-2);
+}
+.sticker-own-del .ico{width:16px;height:16px}
+.sticker-own-del:hover{color:var(--danger);background:var(--panel-2)}
+.sticker-own-del.is-armed{color:var(--danger);background:var(--danger-soft)}
+.sticker-own-empty{
+  padding:22px 16px;border-radius:16px;text-align:center;
+  background:var(--section-bg);border:1px dashed var(--line-strong);
+}
+.sticker-own-empty-title{margin:0;font-size:13.5px;color:var(--ink)}
+.sticker-own-empty-text{margin:4px 0 0;font-size:11.5px;line-height:1.45;color:var(--muted-2)}
 
 /* задания: пустой экран, пока заданий нет */
 .tasks-empty{

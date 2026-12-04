@@ -2735,10 +2735,17 @@ function ticksEl(read) {
   return s;
 }
 
+/* у наборов с закруглёнными краями id начинается с rd_: форму видно
+   по одному id, даже если сам набор уже удалён */
+function isRoundSticker(id) {
+  return String(id || '').startsWith('rd_');
+}
+
 /* стикер: id лежит в теле сообщения, картинка — статикой */
 function stickerNode(id) {
   const img = document.createElement('img');
   img.className = 'sticker-img';
+  if (isRoundSticker(id)) img.classList.add('is-round');
   img.dataset.sticker = id;
   img.src = `/stickers/${encodeURIComponent(id)}.webp`;
   img.alt = 'Стикер';
@@ -3438,13 +3445,19 @@ const STICKER_RECENT_MAX = 16;
 /* встроенный базовый набор: панель заполняется сразу, не дожидаясь сети */
 const STICKER_FALLBACK = ['1', '2', '3', '4', '5', '6', '7', '8'];
 const STICKER_BASE_PACK = {
-  id: 0, slug: 'base', title: 'Базовый', ownerId: 0, owner: '',
-  mine: false, added: true, stickers: STICKER_FALLBACK.slice(),
+  id: 0, slug: 'base', title: 'Базовый', shape: 'square', source: 'local',
+  ownerId: 0, owner: '', mine: false, added: true, stickers: STICKER_FALLBACK.slice(),
 };
 let stickersReady = false;
 let stickersFetched = false;
+let stickersFetchedAt = 0;
 let stickersRequest = null;
 let stickerLoadedUser = 0;
+/* раздел «Стикеры» в настройках: форма нового набора и выбранные файлы */
+let stickerShape = 'square';
+let stickerCreateFiles = [];
+let stickerUploadTarget = 0;
+let stickerUploadBusy = false;
 let stickerPacks = [{ ...STICKER_BASE_PACK, stickers: STICKER_FALLBACK.slice() }];
 let stickerPackBySticker = new Map(STICKER_FALLBACK.map((id) => [id, 'base']));
 let stickerTab = '';
@@ -3698,6 +3711,8 @@ function stickerCacheWrite() {
         id: pack.id,
         slug: pack.slug,
         title: pack.title,
+        shape: pack.shape,
+        source: pack.source,
         ownerId: pack.ownerId,
         owner: pack.owner,
         mine: pack.mine,
@@ -3766,6 +3781,8 @@ function normalizeStickerPacks(raw) {
       id: Number(item.id) || 0,
       slug,
       title: title.slice(0, 60),
+      shape: item.shape === 'round' ? 'round' : 'square',
+      source: item.source === 'telegram' ? 'telegram' : 'local',
       ownerId: Number(item.ownerId) || 0,
       owner: String(item.owner || ''),
       mine: !!item.mine,
@@ -3832,6 +3849,7 @@ function renderStickerTabs() {
     b.setAttribute('aria-label', tab.label);
     if (tab.thumb) {
       const img = document.createElement('img');
+      if (isRoundSticker(tab.thumb)) img.classList.add('is-round');
       img.src = stickerThumbSrc(tab.thumb);
       stickerImgFallback(img, tab.thumb);
       img.alt = '';
@@ -3869,6 +3887,7 @@ function stickerButton(id, cls = 'sticker-item') {
   b.dataset.sticker = id;
   b.setAttribute('aria-label', `Стикер ${id}`);
   const img = document.createElement('img');
+  if (isRoundSticker(id)) img.classList.add('is-round');
   /* маленькие миниатюры уже внутри страницы: панель не ждёт сеть */
   img.src = stickerThumbSrc(id);
   stickerImgFallback(img, id);
@@ -3922,11 +3941,15 @@ function loadStickerPanel() {
     stickerLoadedUser = uid;
     stickersReady = false;
     stickersFetched = false;
+    stickersFetchedAt = 0;
     stickersRequest = null;
     stickerPacks = [{ ...STICKER_BASE_PACK, stickers: STICKER_FALLBACK.slice() }];
     stickerPackBySticker = new Map(STICKER_FALLBACK.map((id) => [id, 'base']));
     stickerTab = '';
     stickerPackSlug = '';
+    stickerShape = 'square';
+    stickerCreateFiles = [];
+    stickerUploadTarget = 0;
     const sheet = $('#sticker-pack-sheet');
     if (sheet) sheet.hidden = true;
   }
@@ -3938,7 +3961,10 @@ function loadStickerPanel() {
     ensureStickerTab();
     renderStickerPane();
   }
-  if (stickersFetched || stickersRequest) return stickersRequest || Promise.resolve();
+  if (stickersRequest) return stickersRequest;
+  /* наборы могли появиться с другого устройства или из бота — раз в
+     полминуты тихо перечитываем список, панель при этом не дёргается */
+  if (stickersFetched && Date.now() - stickersFetchedAt < 30_000) return Promise.resolve();
   stickersRequest = (async () => {
     try {
       const res = await fetch('/api/stickers', { cache: 'no-store' });
@@ -3949,6 +3975,7 @@ function loadStickerPanel() {
       renderStickerPane();
       renderStickerPack();
       stickersFetched = true;
+      stickersFetchedAt = Date.now();
       if (!stickerPanel.hidden) applyStickerLayout();
     } catch {
       if (!stickersReady) {
@@ -3960,6 +3987,25 @@ function loadStickerPanel() {
     }
   })();
   return stickersRequest;
+}
+
+/* принудительное обновление после создания, добавления или удаления:
+   панель, экран набора и раздел настроек должны увидеть одно и то же */
+async function refreshStickerPacks() {
+  if (stickersRequest) await stickersRequest.catch(() => {});
+  const res = await fetch('/api/stickers', { cache: 'no-store' });
+  if (!res.ok) throw new Error('Не удалось загрузить стикеры');
+  const data = await res.json();
+  if (!stickerPacksApply(data?.packs, { cache: true })) return false;
+  stickersReady = true;
+  stickersFetched = true;
+  stickersFetchedAt = Date.now();
+  ensureStickerTab();
+  renderStickerPane();
+  renderStickerPack();
+  updateStickerSettingsSub();
+  renderStickerOwnList();
+  return true;
 }
 
 async function sendSticker(id) {
@@ -4019,7 +4065,10 @@ function closePackMenu() {
 function renderStickerPack() {
   if (!stickerPackSlug) return;
   const pack = stickerPackCurrent();
-  if (!pack) return;
+  if (!pack) {
+    closeStickerPack();
+    return;
+  }
   const count = pack.stickers.length;
   $('#sp-title').textContent = pack.title;
   $('#sp-sub').textContent = [pack.owner ? `@${pack.owner}` : '', `${count} ${stickerWord(count)}`]
@@ -4029,6 +4078,7 @@ function renderStickerPack() {
   const first = pack.stickers[0];
   if (first) {
     const img = document.createElement('img');
+    if (isRoundSticker(first)) img.classList.add('is-round');
     img.src = stickerThumbSrc(first);
     stickerImgFallback(img, first);
     img.alt = '';
@@ -4039,6 +4089,8 @@ function renderStickerPack() {
   }
 
   packMoreBtn.hidden = !(pack.mine && pack.slug !== 'base');
+  const addStickers = $('#sp-add-stickers');
+  if (addStickers) addStickers.hidden = pack.slug === 'base';
   closePackMenu();
   packAddBtn.textContent = pack.added
     ? 'Убрать из моих'
@@ -4132,6 +4184,7 @@ async function deleteStickerPack() {
     closeStickerPack();
     ensureStickerTab();
     refreshStickerViews();
+    renderStickerSettings();
     toast('Набор удалён');
   } catch (err) {
     toast(err.message || 'Не получилось');
@@ -4147,6 +4200,12 @@ packSheet.addEventListener('click', (e) => {
     const open = packMenu.hidden;
     packMenu.hidden = !open;
     packMoreBtn.setAttribute('aria-expanded', String(open));
+    return;
+  }
+  if (e.target.closest('#sp-add-stickers')) {
+    const pack = stickerPackCurrent();
+    closePackMenu();
+    if (pack) stickerPickFiles(pack.id);
     return;
   }
   if (e.target.closest('#sp-delete')) {
@@ -4180,6 +4239,401 @@ document.addEventListener('click', (e) => {
   if (packMenu.hidden) return;
   if (packMenu.contains(e.target) || packMoreBtn.contains(e.target)) return;
   closePackMenu();
+});
+
+/* ------------------------------------------------ стикеры в настройках */
+
+function stickerPackWord(n) {
+  const abs = Math.abs(n) % 100;
+  const last = abs % 10;
+  if (abs > 10 && abs < 20) return 'наборов';
+  if (last === 1) return 'набор';
+  if (last >= 2 && last <= 4) return 'набора';
+  return 'наборов';
+}
+
+function stickerSettingsLinked() {
+  return state.notify?.telegram?.active === true;
+}
+
+function stickerOwnPacks() {
+  return stickerPacks.filter((p) => p.mine && p.slug !== 'base');
+}
+
+function updateStickerSettingsSub() {
+  const sub = $('#set-stickers-sub');
+  if (!sub) return;
+  const n = stickerOwnPacks().length;
+  sub.textContent = n ? `${n} ${stickerPackWord(n)}` : 'Свои наборы и импорт';
+}
+
+function syncStickerShapeButtons() {
+  $$('[data-sticker-shape]').forEach((b) => {
+    const on = b.dataset.stickerShape === stickerShape;
+    b.classList.toggle('is-active', on);
+    b.setAttribute('aria-pressed', String(on));
+  });
+}
+
+function updateStickerCreateState() {
+  const btn = $('#sticker-create-btn');
+  if (!btn) return;
+  const title = ($('#sticker-new-title')?.value || '').trim();
+  const n = stickerCreateFiles.length;
+  btn.disabled = stickerUploadBusy || !title || !n;
+  const pick = $('#sticker-pick-btn');
+  if (pick) pick.disabled = stickerUploadBusy;
+  const label = $('#sticker-pick-sub');
+  if (label) {
+    label.textContent = n
+      ? `Выбрано ${n} ${stickerWord(n)}`
+      : 'Стикеры не выбраны';
+  }
+}
+
+function renderStickerOwnList() {
+  const list = $('#sticker-own-list');
+  if (!list) return;
+  const packs = stickerOwnPacks();
+  if (!packs.length) {
+    const box = document.createElement('div');
+    box.className = 'sticker-own-empty';
+    const title = document.createElement('p');
+    title.className = 'sticker-own-empty-title';
+    title.textContent = 'Пока нет своих наборов';
+    const text = document.createElement('p');
+    text.className = 'sticker-own-empty-text';
+    text.textContent = stickerSettingsLinked()
+      ? 'Создай набор с нуля или пришли боту стикер из Telegram.'
+      : 'Создание станет доступно после привязки Telegram.';
+    box.append(title, text);
+    list.replaceChildren(box);
+    return;
+  }
+
+  const frag = document.createDocumentFragment();
+  for (const pack of packs) {
+    const row = document.createElement('div');
+    row.className = 'sticker-own-row';
+    row.dataset.packId = String(pack.id);
+
+    const thumb = document.createElement('span');
+    thumb.className = 'sticker-own-thumb';
+    const first = pack.stickers[0];
+    if (first) {
+      const img = document.createElement('img');
+      if (isRoundSticker(first)) img.classList.add('is-round');
+      img.src = stickerThumbSrc(first);
+      stickerImgFallback(img, first);
+      img.alt = '';
+      img.draggable = false;
+      thumb.append(img);
+    }
+
+    const body = document.createElement('span');
+    body.className = 'sticker-own-body';
+    const title = document.createElement('span');
+    title.className = 'sticker-own-title';
+    title.textContent = pack.title;
+    const sub = document.createElement('span');
+    sub.className = 'sticker-own-sub';
+    const count = pack.stickers.length;
+    const kind = pack.source === 'telegram'
+      ? 'из Telegram'
+      : (pack.shape === 'round' ? 'закруглённые' : 'квадратные');
+    sub.textContent = `${count} ${stickerWord(count)} · ${kind}`;
+    body.append(title, sub);
+
+    const actions = document.createElement('span');
+    actions.className = 'sticker-own-actions';
+    if (stickerSettingsLinked()) {
+      const add = document.createElement('button');
+      add.type = 'button';
+      add.className = 'sticker-own-add';
+      add.dataset.stickerPackAdd = String(pack.id);
+      add.textContent = 'Добавить';
+      actions.append(add);
+    }
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'sticker-own-del';
+    del.dataset.stickerPackDel = String(pack.id);
+    del.setAttribute('aria-label', `Удалить набор «${pack.title}»`);
+    del.title = 'Удалить набор';
+    del.append(icon('trash'));
+    actions.append(del);
+
+    row.append(thumb, body, actions);
+    frag.append(row);
+  }
+  list.replaceChildren(frag);
+}
+
+function renderStickerSettings() {
+  const linked = stickerSettingsLinked();
+  const need = $('#sticker-need-tg');
+  const create = $('#sticker-create-wrap');
+  if (need) need.hidden = linked;
+  if (create) create.hidden = !linked;
+  syncStickerShapeButtons();
+  updateStickerCreateState();
+  updateStickerSettingsSub();
+  renderStickerOwnList();
+}
+
+/* приводим любую картинку к квадрату 512×512 ещё на телефоне: сервер
+   получает готовый стикер и не тратит трафик на огромные фото */
+function stickerPrepareFile(file) {
+  return new Promise((resolve, reject) => {
+    if (!file || !file.size) { reject(new Error('Пустой файл')); return; }
+    if (file.size > 25 * 1024 * 1024) { reject(new Error('Файл слишком большой')); return; }
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const S = 512;
+        const canvas = document.createElement('canvas');
+        canvas.width = S;
+        canvas.height = S;
+        const ctx = canvas.getContext('2d');
+        const jpeg = /jpe?g/i.test(file.type) || /\.jpe?g$/i.test(file.name);
+        if (jpeg) {
+          ctx.fillStyle = '#fff';
+          ctx.fillRect(0, 0, S, S);
+        }
+        const scale = Math.min(S / img.naturalWidth, S / img.naturalHeight);
+        const w = Math.max(1, Math.round(img.naturalWidth * scale));
+        const h = Math.max(1, Math.round(img.naturalHeight * scale));
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(img, Math.round((S - w) / 2), Math.round((S - h) / 2), w, h);
+        canvas.toBlob((blob) => {
+          URL.revokeObjectURL(url);
+          if (!blob) reject(new Error('Не получилось подготовить стикер'));
+          else resolve(blob);
+        }, 'image/webp', 0.9);
+      } catch (err) {
+        URL.revokeObjectURL(url);
+        reject(err);
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error('Картинку не получилось открыть'));
+    };
+    img.src = url;
+  });
+}
+
+function stickerPickFiles(target = 0) {
+  if (stickerUploadBusy) return toast('Подожди, уже добавляю');
+  if (!stickerSettingsLinked()) {
+    /* привязку могли включить в соседней вкладке — обновим на будущее */
+    loadNotifications({ quiet: true });
+    return toast('Для создания стикеров включи уведомления через Telegram');
+  }
+  stickerUploadTarget = Number(target) || 0;
+  const input = $('#sticker-files');
+  if (!input) return;
+  input.value = '';
+  input.click();
+}
+
+async function stickerCreatePack() {
+  if (stickerUploadBusy) return;
+  const titleInput = $('#sticker-new-title');
+  const title = (titleInput?.value || '').trim();
+  if (!title) return toast('Введи название набора');
+  if (!stickerCreateFiles.length) return toast('Выбери стикеры');
+  if (!stickerSettingsLinked()) return toast('Для создания стикеров включи уведомления через Telegram');
+
+  stickerUploadBusy = true;
+  updateStickerCreateState();
+  const files = stickerCreateFiles.slice();
+  let packId = 0;
+  let added = 0;
+  let failed = 0;
+  try {
+    for (let i = 0; i < files.length; i++) {
+      toast(`Готовлю стикер ${i + 1} из ${files.length}…`, 60_000);
+      let blob;
+      try {
+        blob = await stickerPrepareFile(files[i]);
+      } catch {
+        failed += 1;
+        continue;
+      }
+      if (!packId) {
+        const data = await api(
+          `/api/stickers/packs?title=${encodeURIComponent(title)}&shape=${encodeURIComponent(stickerShape)}`,
+          { method: 'POST', body: blob }
+        );
+        packId = Number(data?.pack?.id) || 0;
+        if (!packId) throw new Error('Не удалось создать набор');
+        added = 1;
+      } else {
+        await api(`/api/stickers/packs/${packId}/items`, { method: 'POST', body: blob });
+        added += 1;
+      }
+    }
+    if (!added) throw new Error('Не получилось добавить ни одного стикера');
+    stickerCreateFiles = [];
+    if (titleInput) titleInput.value = '';
+    stickerShape = 'square';
+    syncStickerShapeButtons();
+    await refreshStickerPacks();
+    renderStickerSettings();
+    toast(failed
+      ? `Набор создан, но ${failed} ${stickerWord(failed)} не добавились`
+      : 'Набор создан');
+  } catch (err) {
+    if (packId) {
+      await refreshStickerPacks().catch(() => {});
+      renderStickerSettings();
+    }
+    toast(err.message || 'Не получилось создать набор');
+  } finally {
+    stickerUploadBusy = false;
+    updateStickerCreateState();
+  }
+}
+
+async function stickerAddToPack(pack, files) {
+  if (stickerUploadBusy) return toast('Подожди, уже добавляю');
+  if (!stickerSettingsLinked()) return toast('Для создания стикеров включи уведомления через Telegram');
+  stickerUploadBusy = true;
+  updateStickerCreateState();
+  let added = 0;
+  let failed = 0;
+  let full = false;
+  try {
+    for (let i = 0; i < files.length; i++) {
+      toast(`Добавляю ${i + 1} из ${files.length}…`, 60_000);
+      let blob;
+      try {
+        blob = await stickerPrepareFile(files[i]);
+      } catch {
+        failed += 1;
+        continue;
+      }
+      try {
+        await api(`/api/stickers/packs/${pack.id}/items`, { method: 'POST', body: blob });
+        added += 1;
+      } catch (err) {
+        if (err.status === 400 && /слишком много/i.test(err.message)) {
+          full = true;
+          break;
+        }
+        failed += 1;
+      }
+    }
+    await refreshStickerPacks();
+    renderStickerSettings();
+    if (added) toast(full ? `Добавлено ${added}. Набор заполнен` : `Добавлено: ${added}`);
+    else if (full) toast('Набор заполнен — больше стикеров не добавить');
+    else toast('Не получилось добавить стикеры');
+  } catch (err) {
+    toast(err.message || 'Не получилось добавить стикеры');
+    await refreshStickerPacks().catch(() => {});
+    renderStickerSettings();
+  } finally {
+    stickerUploadBusy = false;
+    updateStickerCreateState();
+  }
+}
+
+async function stickerDeleteOwn(pack) {
+  try {
+    await api(`/api/stickers/packs/${pack.id}`, { method: 'DELETE' });
+    if (stickerPackSlug === pack.slug) closeStickerPack();
+    stickerPacks = stickerPacks.filter((p) => p.slug !== pack.slug);
+    for (const [sid, slug] of stickerPackBySticker) {
+      if (slug === pack.slug) stickerPackBySticker.delete(sid);
+    }
+    stickerCacheWrite();
+    ensureStickerTab();
+    refreshStickerViews();
+    renderStickerSettings();
+    toast('Набор удалён');
+  } catch (err) {
+    toast(err.message || 'Не получилось');
+  }
+}
+
+async function loadStickerSettings() {
+  renderStickerSettings();
+  try {
+    if (stickersRequest) await stickersRequest.catch(() => {});
+    await Promise.all([
+      loadNotifications({ quiet: true }),
+      refreshStickerPacks().catch(() => {}),
+    ]);
+  } catch {}
+  renderStickerSettings();
+}
+
+let stickerDeleteTimer = 0;
+$('#sticker-own-list')?.addEventListener('click', (e) => {
+  const add = e.target.closest('[data-sticker-pack-add]');
+  if (add) {
+    const pack = stickerPacks.find((p) => p.id === Number(add.dataset.stickerPackAdd));
+    if (pack) stickerPickFiles(pack.id);
+    return;
+  }
+  const del = e.target.closest('[data-sticker-pack-del]');
+  if (!del) return;
+  const pack = stickerPacks.find((p) => p.id === Number(del.dataset.stickerPackDel));
+  if (!pack) return;
+  if (!del.classList.contains('is-armed')) {
+    $$('.sticker-own-del.is-armed').forEach((b) => b.classList.remove('is-armed'));
+    del.classList.add('is-armed');
+    clearTimeout(stickerDeleteTimer);
+    stickerDeleteTimer = setTimeout(() => del.classList.remove('is-armed'), 4000);
+    toast('Нажми ещё раз, чтобы удалить набор');
+    return;
+  }
+  clearTimeout(stickerDeleteTimer);
+  del.classList.remove('is-armed');
+  stickerDeleteOwn(pack);
+});
+
+$('#sticker-create-wrap')?.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-sticker-shape]');
+  if (!b) return;
+  stickerShape = b.dataset.stickerShape === 'round' ? 'round' : 'square';
+  syncStickerShapeButtons();
+});
+
+$('#sticker-new-title')?.addEventListener('input', updateStickerCreateState);
+$('#sticker-pick-btn')?.addEventListener('click', () => stickerPickFiles(0));
+$('#sticker-create-btn')?.addEventListener('click', stickerCreatePack);
+$('#sticker-refresh')?.addEventListener('click', async () => {
+  try {
+    await refreshStickerPacks();
+    renderStickerSettings();
+    toast('Обновлено');
+  } catch (err) {
+    toast(err.message || 'Не получилось обновить');
+  }
+});
+
+$('#sticker-files')?.addEventListener('change', (e) => {
+  const input = e.currentTarget;
+  const files = [...(input.files || [])].filter((f) => (
+    /^image\//i.test(f.type) || /\.(png|jpe?g|webp|gif|bmp|avif|heic|heif)$/i.test(f.name)
+  ));
+  input.value = '';
+  if (!files.length) return toast('Выбери картинки');
+  const target = stickerUploadTarget;
+  stickerUploadTarget = 0;
+  if (!target) {
+    stickerCreateFiles = files;
+    updateStickerCreateState();
+    return;
+  }
+  const pack = stickerPacks.find((p) => p.id === target);
+  if (!pack) return toast('Набор не найден');
+  stickerAddToPack(pack, files);
 });
 
 /* набор маленький — прогреваем сразу, как только показали приложение;
@@ -5668,6 +6122,7 @@ const SET_TITLES = {
   main: 'Настройки',
   profile: 'Профиль',
   notifications: 'Уведомления',
+  stickers: 'Стикеры',
   theme: 'Оформление',
   storage: 'Хранилище',
   crypto: 'Шифрование',
@@ -5694,6 +6149,7 @@ function setSettingsView(view = 'main') {
     renderNotifications();
     loadNotifications();
   }
+  if (view === 'stickers') loadStickerSettings();
   if (view === 'crypto') loadCryptoMeta();
   const scroller = views.querySelector(`.set-view[data-view="${view}"] .set-scroll`);
   if (scroller) scroller.scrollTop = 0;
@@ -5982,10 +6438,22 @@ function refreshNotificationsIfOpen() {
   if (!state.notifyCode && !view?.classList.contains('is-active')) return;
   loadNotifications();
 }
+
+/* вернулись из Telegram после импорта — подтягиваем новые наборы */
+function refreshStickerSettingsIfOpen() {
+  const view = $('#set-views .set-view[data-view="stickers"]');
+  if (!view?.classList.contains('is-active')) return;
+  loadStickerSettings();
+}
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') refreshNotificationsIfOpen();
+  if (document.visibilityState !== 'visible') return;
+  refreshNotificationsIfOpen();
+  refreshStickerSettingsIfOpen();
 });
-window.addEventListener('focus', refreshNotificationsIfOpen);
+window.addEventListener('focus', () => {
+  refreshNotificationsIfOpen();
+  refreshStickerSettingsIfOpen();
+});
 
 /* -------------------------------------------- меню в шапке чата */
 

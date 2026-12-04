@@ -34,7 +34,7 @@
 <meta name="twitter:title" content="PAPUZ">
 <meta name="twitter:description" content="Тихий мессенджер для своих">
 <meta name="twitter:image" content="https://papuz.ru/og-image.png">
-<link rel="stylesheet" href="/app.css?v=219b">
+<link rel="stylesheet" href="/app.css?v=220">
 <link rel="modulepreload" href="/crypto.js?v=134">
 <link rel="modulepreload" href="/media.js?v=134">
 <script type="application/ld+json">
@@ -449,6 +449,15 @@
               <span class="set-chev">›</span>
             </button>
 
+            <button class="set-row" type="button" data-open-view="stickers">
+              <span class="set-ico"><svg viewBox="0 0 24 24" width="19" height="19"><rect x="4" y="4" width="16" height="16" rx="4.5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="9.3" cy="10" r="1.1" fill="currentColor"/><circle cx="14.7" cy="10" r="1.1" fill="currentColor"/><path d="M8.8 14.1c.8 1.4 2 2.1 3.2 2.1s2.4-.7 3.2-2.1" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></span>
+              <span class="set-row-body">
+                <span class="set-row-title">Стикеры</span>
+                <span class="set-row-sub" id="set-stickers-sub">Свои наборы и импорт</span>
+              </span>
+              <span class="set-chev">›</span>
+            </button>
+
             <button class="set-row" type="button" data-open-view="theme">
               <span class="set-ico"><svg viewBox="0 0 24 24" width="19" height="19"><path d="M12 3a9 9 0 1 0 0 18c1.2 0 1.7-.8 1.7-1.7 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.1 0-1 .8-1.7 1.8-1.7H16a5 5 0 0 0 5-5c0-4-4-7.3-9-7.3z" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="7.6" cy="11" r="1.1" fill="currentColor"/><circle cx="10" cy="7.2" r="1.1" fill="currentColor"/><circle cx="14.4" cy="7" r="1.1" fill="currentColor"/><circle cx="17.2" cy="10" r="1.1" fill="currentColor"/></svg></span>
               <span class="set-row-body">
@@ -597,6 +606,54 @@
               </button>
             </div>
           </div>
+        </div>
+      </section>
+
+      <!-- стикеры -->
+      <section class="set-view" data-view="stickers">
+        <div class="set-scroll">
+          <div class="sticker-need" id="sticker-need-tg" hidden>
+            <span class="sticker-need-ico" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="20" height="20"><path d="M20.5 4.2 3.8 10.6l5.1 2.1 2 5.3 3.1-3.5 4.2 2.4z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="m8.9 12.7 8-6.1" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+            </span>
+            <p class="sticker-need-title">Для создания стикеров включи уведомления</p>
+            <p class="sticker-need-text">Это делается через Telegram в соседней вкладке «Уведомления». После привязки здесь появится создание своих наборов.</p>
+            <button class="btn ghost sticker-need-btn" type="button" data-open-view="notifications">Перейти в Уведомления</button>
+          </div>
+
+          <div id="sticker-create-wrap" hidden>
+            <p class="set-lead">Новый набор</p>
+            <div class="sticker-new-card">
+              <label class="field sticker-new-name">
+                <span class="field-label">Название</span>
+                <input id="sticker-new-title" maxlength="40" placeholder="Например, коты" autocomplete="off">
+              </label>
+              <div class="sticker-shape" role="group" aria-label="Форма стикеров">
+                <button class="sticker-shape-btn is-active" type="button" data-sticker-shape="square" aria-pressed="true">Квадратные</button>
+                <button class="sticker-shape-btn" type="button" data-sticker-shape="round" aria-pressed="false">Закруглённые</button>
+              </div>
+              <p class="sticker-pick-sub" id="sticker-pick-sub">Стикеры не выбраны</p>
+              <div class="sticker-new-actions">
+                <button class="btn ghost" type="button" id="sticker-pick-btn">Выбрать</button>
+                <button class="btn primary" type="button" id="sticker-create-btn" disabled>Создать</button>
+              </div>
+            </div>
+
+            <div class="sticker-import-card">
+              <span class="sticker-import-ico" aria-hidden="true">TG</span>
+              <div class="sticker-import-body">
+                <p class="sticker-import-title">Импорт из Telegram</p>
+                <p class="sticker-import-text">Скинь боту <b>@officialpapuz_bot</b> любой стикер из набора — он перенесётся целиком вместе с названием.</p>
+                <a class="sticker-import-btn" href="https://t.me/officialpapuz_bot" target="_blank" rel="noopener noreferrer">Открыть бота</a>
+              </div>
+            </div>
+          </div>
+
+          <div class="sticker-own-head">
+            <p class="set-lead">Мои наборы</p>
+            <button class="sticker-own-refresh" type="button" id="sticker-refresh">Обновить</button>
+          </div>
+          <div class="sticker-own-list" id="sticker-own-list"></div>
         </div>
       </section>
 
@@ -1031,6 +1088,7 @@
       <button class="sp-close" id="sp-close" type="button" aria-label="Закрыть"></button>
     </div>
     <div class="sp-menu" id="sp-menu" hidden>
+      <button class="sp-menu-add" id="sp-add-stickers" type="button">Добавить стикеры</button>
       <button class="sp-menu-del" id="sp-delete" type="button">Удалить набор</button>
     </div>
     <div class="sp-grid" id="sp-grid"></div>
@@ -1047,9 +1105,11 @@
   </div>
 </div>
 
+<input type="file" id="sticker-files" accept="image/*" multiple hidden>
+
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script src="/twemoji.min.js"></script>
 <script src="/sticker-thumbs.js?v=1"></script>
-<script src="/app.js?v=219" type="module"></script>
+<script src="/app.js?v=220" type="module"></script>
 </body>
 </html>
