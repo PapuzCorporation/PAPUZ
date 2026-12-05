@@ -1,6 +1,6 @@
 /* PAPUZ — клиент */
-import * as K from './crypto.js?v=228';
-import * as M from './media.js?v=228';
+import * as K from './crypto.js?v=229';
+import * as M from './media.js?v=229';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -34,7 +34,7 @@ const state = {
 
 /* --------------------------------------------------------- быстрый старт */
 
-const ASSET_V = '228';
+const ASSET_V = '229';
 const BOOT_CACHE_KEY = 'papuz-boot-v1';
 const LAST_CHAT_KEY = 'papuz-last-chat-v1';
 
@@ -4102,6 +4102,8 @@ input.addEventListener('keydown', (e) => {
 
   const ctxBack = $('#msg-ctx');
   const ctxCard = $('#msg-ctx-card');
+  const ctxReacts = $('#msg-ctx-reacts');
+  const ctxActions = $('.msg-ctx-actions', ctxCard);
   const ctxStrip = $('#msg-ctx-strip');
   const ctxGrid = $('#msg-ctx-grid');
   const ctxMore = $('#msg-ctx-more');
@@ -4128,7 +4130,7 @@ input.addEventListener('keydown', (e) => {
       paintEmoji(b);
       return b;
     };
-    for (const emo of REACTIONS.slice(0, 12)) ctxStrip.append(makeBtn(emo));
+    for (const emo of REACTIONS.slice(0, 7)) ctxStrip.append(makeBtn(emo));
     for (const emo of REACTIONS) ctxGrid.append(makeBtn(emo));
     ctxBuilt = true;
   }
@@ -4140,7 +4142,8 @@ input.addEventListener('keydown', (e) => {
       if (!ctxBack.classList.contains('on')) {
         ctxBack.hidden = true;
         if (ctxGrid) ctxGrid.hidden = true;
-        ctxMore?.classList.remove('open');
+        if (ctxReacts) ctxReacts.hidden = false;
+        if (ctxActions) ctxActions.hidden = false;
       }
     }, 150);
     ctxTarget = null;
@@ -4150,7 +4153,7 @@ input.addEventListener('keydown', (e) => {
     if (!ctxCard) return;
     const vw = window.innerWidth;
     const vh = window.innerHeight;
-    const cardW = Math.min(324, vw - 24);
+    const cardW = Math.min(308, vw - 24);
     const estH = 220;
     const left = Math.max(12, Math.min(vw - cardW - 12, anchorRect.left + anchorRect.width / 2 - cardW / 2));
     let top = anchorRect.top - estH - 8;
@@ -4175,7 +4178,9 @@ input.addEventListener('keydown', (e) => {
       b.classList.toggle('is-me', b.dataset.emoji === myReact);
     }
     if (ctxGrid) ctxGrid.hidden = true;
-    ctxMore?.classList.remove('open');
+    if (ctxReacts) ctxReacts.hidden = false;
+    if (ctxActions) ctxActions.hidden = false;
+    ctxCard?.classList.toggle('is-right', isMine(m));
 
     const raw = m.kind === 'sticker' ? '' : (state.plain.get(plainKey(chatId, m.id)) ?? (K.isEncrypted(m.body) ? '' : m.body));
     const cleanTxt = m.kind === 'sticker' ? '' : unpackReply(raw).text.trim();
@@ -4192,10 +4197,10 @@ input.addEventListener('keydown', (e) => {
   ctxMore?.addEventListener('click', (e) => {
     e.stopPropagation();
     if (!ctxGrid) return;
-    const open = ctxGrid.hidden;
-    ctxGrid.hidden = !open;
-    ctxMore.classList.toggle('open', open);
-    if (open && ctxCard) {
+    if (ctxReacts) ctxReacts.hidden = true;
+    if (ctxActions) ctxActions.hidden = true;
+    ctxGrid.hidden = false;
+    if (ctxCard) {
       const r = ctxCard.getBoundingClientRect();
       if (r.bottom > window.innerHeight - 12) {
         ctxCard.style.top = Math.max(12, window.innerHeight - r.height - 12) + 'px';
@@ -4358,7 +4363,7 @@ input.addEventListener('keydown', (e) => {
       const targetEl = msgEl;
       resetSwipe(false);
       openMsgCtx(targetEl);
-    }, 390);
+    }, 270);
   }, { passive: true });
 
   wrap.addEventListener('touchmove', (e) => {
