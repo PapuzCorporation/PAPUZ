@@ -1,6 +1,6 @@
 /* PAPUZ — клиент */
-import * as K from './crypto.js?v=232';
-import * as M from './media.js?v=232';
+import * as K from './crypto.js?v=233';
+import * as M from './media.js?v=233';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -34,7 +34,7 @@ const state = {
 
 /* --------------------------------------------------------- быстрый старт */
 
-const ASSET_V = '232';
+const ASSET_V = '233';
 const BOOT_CACHE_KEY = 'papuz-boot-v1';
 const LAST_CHAT_KEY = 'papuz-last-chat-v1';
 
@@ -4212,6 +4212,14 @@ input.addEventListener('keydown', (e) => {
     }
   });
 
+  function collapseMsgCtxGrid() {
+    if (!ctxGrid || ctxGrid.hidden) return false;
+    ctxGrid.hidden = true;
+    if (ctxReacts) ctxReacts.hidden = false;
+    if (ctxActions) ctxActions.hidden = false;
+    return true;
+  }
+
   ctxBack?.addEventListener('click', (e) => {
     const emoBtn = e.target.closest('.msg-ctx-emo[data-emoji]');
     if (emoBtn && ctxTarget) {
@@ -4220,7 +4228,9 @@ input.addEventListener('keydown', (e) => {
       toggleReaction(chatId, msgId, emoBtn.dataset.emoji);
       return;
     }
-    if (!e.target.closest('#msg-ctx-card')) closeMsgCtx();
+    if (!e.target.closest('#msg-ctx-card')) {
+      if (!collapseMsgCtxGrid()) closeMsgCtx();
+    }
   });
 
   ctxReply?.addEventListener('click', () => {
@@ -4257,7 +4267,7 @@ input.addEventListener('keydown', (e) => {
 
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && ctxBack && !ctxBack.hidden) {
-      closeMsgCtx();
+      if (!collapseMsgCtxGrid()) closeMsgCtx();
       return;
     }
     if (e.code !== 'KeyR' || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
