@@ -653,6 +653,7 @@ html:not([data-screen="app"]) .snow{display:none!important}
 .msg.sticker-msg{background:none;border:0;box-shadow:none;padding:0;max-width:none}
 .msg.sticker-msg .meta{color:var(--muted-2);opacity:.9;padding:4px 6px 0}
 .msg.sticker-msg .msg-sender{margin-bottom:4px;padding-left:4px}
+.msg+.msg.sticker-msg,.msg.sticker-msg+.msg{margin-top:6px}
 .sticker-img{width:min(180px,46vw);height:min(180px,46vw);object-fit:contain;display:block;
   filter:drop-shadow(0 3px 8px rgba(0,0,0,.22));cursor:pointer;
   -webkit-tap-highlight-color:transparent}
@@ -688,18 +689,19 @@ html #chat-body.stickers-open .composer,
 html #chat-body.stickers-open .ch-sub{bottom:var(--sticker-h,0px)}
 html #chat-body.stickers-open .composer{padding-bottom:8px}
 html[data-glass="safari"] #chat-body.stickers-open .composer{padding-bottom:8px}
-html #chat-body.stickers-open .typing{bottom:calc(var(--composer-h,68px) + var(--sticker-h,0px))}
+html #chat-body.stickers-open .typing{bottom:calc(var(--composer-h,68px) + var(--sticker-h,0px) + var(--reply-h,0px))}
+html #chat-body.stickers-open .reply-bar{bottom:calc(var(--composer-h,68px) + var(--sticker-h,0px))}
 html #chat-body.stickers-open .glass-strip{bottom:var(--sticker-h,0px)}
 html #chat-body.stickers-open .messages{
-  padding-bottom:calc(var(--composer-h,68px) + 12px + var(--sticker-h,0px));
-  scroll-padding-bottom:calc(var(--composer-h,68px) + 12px + var(--sticker-h,0px));
+  padding-bottom:calc(var(--composer-h,68px) + 12px + var(--sticker-h,0px) + var(--reply-h,0px));
+  scroll-padding-bottom:calc(var(--composer-h,68px) + 12px + var(--sticker-h,0px) + var(--reply-h,0px));
 }
 html #chat-body.stickers-open.typing-on .messages{
-  padding-bottom:calc(var(--composer-h,68px) + 30px + var(--sticker-h,0px));
-  scroll-padding-bottom:calc(var(--composer-h,68px) + 30px + var(--sticker-h,0px));
+  padding-bottom:calc(var(--composer-h,68px) + 30px + var(--sticker-h,0px) + var(--reply-h,0px));
+  scroll-padding-bottom:calc(var(--composer-h,68px) + 30px + var(--sticker-h,0px) + var(--reply-h,0px));
 }
-html #chat-body.stickers-open .attach-menu{bottom:calc(var(--composer-h,68px) + var(--sticker-h,0px) + 12px)}
-html #chat-body.stickers-open .uploads{bottom:calc(var(--composer-h,68px) + var(--sticker-h,0px) + 10px)}
+html #chat-body.stickers-open .attach-menu{bottom:calc(var(--composer-h,68px) + var(--sticker-h,0px) + var(--reply-h,0px) + 12px)}
+html #chat-body.stickers-open .uploads{bottom:calc(var(--composer-h,68px) + var(--sticker-h,0px) + var(--reply-h,0px) + 10px)}
 .sticker-list{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));
   grid-auto-rows:max-content;gap:5px;
   flex:1 1 auto;min-height:0;max-width:520px;width:100%;margin:0 auto;box-sizing:border-box;
@@ -2192,17 +2194,78 @@ body.rec-voice .composer{opacity:0;pointer-events:none}
    отступ равен высоте панели, поэтому последнее сообщение всегда можно
    поднять целиком над композером. ---- */
 html .chat-scroll{display:block}
+html #chat-body.reply-open{--reply-h:52px}
 html .chat-scroll > .messages{position:absolute;inset:0;
-  padding-bottom:calc(var(--composer-h,68px) + 12px + var(--kb-lift,0px));
-  scroll-padding-bottom:calc(var(--composer-h,68px) + 12px + var(--kb-lift,0px))}
-html #chat-body.typing-on .messages{padding-bottom:calc(var(--composer-h,68px) + 30px + var(--kb-lift,0px));
-  scroll-padding-bottom:calc(var(--composer-h,68px) + 30px + var(--kb-lift,0px))}
+  padding-bottom:calc(var(--composer-h,68px) + 12px + var(--kb-lift,0px) + var(--reply-h,0px));
+  scroll-padding-bottom:calc(var(--composer-h,68px) + 12px + var(--kb-lift,0px) + var(--reply-h,0px))}
+html #chat-body.typing-on .messages{padding-bottom:calc(var(--composer-h,68px) + 30px + var(--kb-lift,0px) + var(--reply-h,0px));
+  scroll-padding-bottom:calc(var(--composer-h,68px) + 30px + var(--kb-lift,0px) + var(--reply-h,0px))}
 html .composer{position:absolute;left:0;right:0;bottom:var(--kb-lift,0px);z-index:2}
-html .typing{position:absolute;left:0;right:0;bottom:calc(var(--composer-h,68px) + var(--kb-lift,0px));z-index:2}
+html .reply-bar{position:absolute;left:0;right:0;bottom:calc(var(--composer-h,68px) + var(--kb-lift,0px));z-index:2;
+  padding:0 max(12px, calc((100% - 880px) / 2)) 6px;box-sizing:border-box}
+html .typing{position:absolute;left:0;right:0;bottom:calc(var(--composer-h,68px) + var(--kb-lift,0px) + var(--reply-h,0px));z-index:2}
 html .ch-sub{position:absolute;left:0;right:0;bottom:var(--kb-lift,0px);z-index:2}
 html .glass-strip{bottom:var(--kb-lift,0px)}
-html .attach-menu{bottom:calc(var(--composer-h,68px) + 12px + var(--kb-lift,0px))}
-html .uploads{bottom:calc(var(--composer-h,68px) + 10px + var(--kb-lift,0px))}
+html .attach-menu{bottom:calc(var(--composer-h,68px) + 12px + var(--kb-lift,0px) + var(--reply-h,0px))}
+html .uploads{bottom:calc(var(--composer-h,68px) + 10px + var(--kb-lift,0px) + var(--reply-h,0px))}
+
+.reply-bar[hidden]{display:none}
+.reply-bar-inner{display:flex;align-items:center;gap:9px;width:100%;box-sizing:border-box;
+  padding:7px 8px 7px 11px;border-radius:16px;
+  background:var(--sheet-bg);border:1px solid var(--line-strong);
+  box-shadow:0 10px 26px -14px rgba(0,0,0,.6);animation:fadeIn .16s var(--ease) both}
+.reply-bar-line{width:3px;height:28px;border-radius:3px;background:var(--mint);flex:none}
+.reply-bar-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.reply-bar-author{font-size:12px;font-weight:600;line-height:1.25;color:var(--mint);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.reply-bar-text{font-size:12.5px;line-height:1.25;color:var(--muted);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.reply-bar-close{width:28px;height:28px;flex:none;border-radius:50%;display:grid;place-items:center;
+  color:var(--muted);transition:background .15s,color .15s,transform .15s}
+.reply-bar-close:hover{background:var(--panel-2);color:var(--ink)}
+.reply-bar-close:active{transform:scale(.9)}
+.reply-bar-close .ico{width:15px;height:15px}
+
+.msg-reply{position:relative;overflow:hidden;display:flex;flex-direction:column;gap:2px;
+  width:100%;max-width:100%;box-sizing:border-box;
+  padding:5px 10px 5px 11px;margin:0 0 5px;border:0;border-radius:12px;text-align:left;
+  background:rgba(255,255,255,.075);
+  cursor:pointer;font:inherit;color:inherit;transition:background .15s,opacity .15s}
+.msg:not(.has-media) .msg-reply{margin:-4px -7px 5px;width:calc(100% + 14px);max-width:none}
+.msg.same:not(.has-media) .msg-reply{margin-top:-1px}
+.msg-reply::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--mint)}
+.msg-reply:hover{background:rgba(255,255,255,.11)}
+.msg-reply:active{opacity:.75}
+.msg.mine .msg-reply{background:rgba(255,255,255,.11)}
+.msg.mine .msg-reply:hover{background:rgba(255,255,255,.15)}
+html[data-theme="light"] .msg-reply,
+html[data-theme="sakura"] .msg-reply{background:rgba(0,0,0,.05)}
+html[data-theme="light"] .msg.mine .msg-reply,
+html[data-theme="sakura"] .msg.mine .msg-reply{background:rgba(0,0,0,.07)}
+.msg-reply-author{font-size:12px;font-weight:600;line-height:1.2;color:var(--mint);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.msg-reply-text{font-size:12.5px;line-height:1.25;opacity:.84;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+.msg.is-swiping{transition:none!important;will-change:transform}
+.msg.is-swipe-back{transition:transform .22s var(--ease)}
+.msg.is-flash{animation:replyFlash 1.3s var(--ease)}
+.msg.mine.is-flash{animation:replyFlashMine 1.3s var(--ease)}
+@keyframes replyFlash{
+  0%{box-shadow:0 0 0 2px var(--mint),0 0 22px -4px var(--mint)}
+  100%{box-shadow:var(--them-shadow)}
+}
+@keyframes replyFlashMine{
+  0%{box-shadow:0 0 0 2px var(--mint),0 0 22px -4px var(--mint)}
+  100%{box-shadow:var(--mine-shadow)}
+}
+.swipe-ico{position:absolute;top:0;left:0;z-index:3;pointer-events:none;
+  width:32px;height:32px;border-radius:50%;display:grid;place-items:center;
+  background:var(--panel-2);border:1px solid var(--line-strong);color:var(--ink);
+  opacity:0;will-change:transform,opacity;transition:background .15s,color .15s,border-color .15s}
+.swipe-ico[hidden]{display:none}
+.swipe-ico .ico{width:16px;height:16px}
+.swipe-ico.ready{background:var(--mint);border-color:var(--mint);color:#062016}
 
 /* Gecko рисует классический скроллбар и отнимает 8–12 px ширины у
    контента: пилюля и карточки съезжают вбок. На телефоне полосы не

@@ -1,6 +1,6 @@
 /* PAPUZ — клиент */
-import * as K from './crypto.js?v=222d';
-import * as M from './media.js?v=222d';
+import * as K from './crypto.js?v=222h';
+import * as M from './media.js?v=222h';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -34,7 +34,7 @@ const state = {
 
 /* --------------------------------------------------------- быстрый старт */
 
-const ASSET_V = '222d';
+const ASSET_V = '222h';
 const BOOT_CACHE_KEY = 'papuz-boot-v1';
 const LAST_CHAT_KEY = 'papuz-last-chat-v1';
 
@@ -1083,6 +1083,7 @@ function hideBoot() {
 function showAuth() {
   hideBoot();
   if (state.route) closeRouteSheets();
+  clearReply();
   document.documentElement.dataset.screen = 'auth';
   syncSnowLoop();
   $('#app').hidden = true;
@@ -1681,8 +1682,8 @@ async function decryptPreviews() {
       return;
     }
     if (!c.lastMessage.body) return;
-    const text = await plainOf(c.id, { id: `p${c.id}-${c.lastMessage.id}`, body: c.lastMessage.body });
-    state.preview.set(c.id, text);
+    const raw = await plainOf(c.id, { id: `p${c.id}-${c.lastMessage.id}`, body: c.lastMessage.body });
+    state.preview.set(c.id, msgPreviewText(raw) || 'Ответ');
     changed = true;
   }));
   if (changed) scheduleRenderChats();
@@ -2060,6 +2061,7 @@ async function openChat(chatId) {
   openingChatId = chatId;
   closeChatMore();
   closeStickers();
+  clearReply();
 
   const chat = state.chats.find((c) => c.id === chatId);
   const peer = state.peers.get(chatId) || chat?.peer || null;
@@ -2289,6 +2291,7 @@ const ICONS = {
   star: { fillRule: 'evenodd', fill: ['M12 2L14.82 8.12L21.51 8.91L16.57 13.48L17.88 20.09L12 16.8L6.12 20.09L7.43 13.48L2.49 8.91L9.18 8.12ZM12 6.8L13.47 9.98L16.95 10.39L14.38 12.77L15.06 16.21L12 14.5L8.94 16.21L9.62 12.77L7.05 10.39L10.53 9.98Z'] },
   clock: { stroke: ['M12 3.7a8.3 8.3 0 1 0 0 16.6 8.3 8.3 0 0 0 0-16.6Z', 'M12 7.7v4.5l2.9 1.8'] },
   smile: { stroke: ['M12 3.7a8.3 8.3 0 1 0 0 16.6 8.3 8.3 0 0 0 0-16.6Z', 'M9 10h.01', 'M15 10h.01', 'M8.6 13.5a4.2 4.2 0 0 0 6.8 0'] },
+  reply: { stroke: ['M9 14 4 9l5-5', 'M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5 5.5 5.5 0 0 1-5.5 5.5H11'] },
 };
 
 const ICON_CACHE = new Map();
@@ -3219,6 +3222,112 @@ let renderActiveChatId = null;
 
 /* собирает узлы сообщений в отдельный фрагмент: пока он готовится,
    старое содержимое остаётся на экране и лента не пустеет */
+const REPLY_MARK = '\u2063PAPUZ_REPLY:';
+const REPLY_END = '\u2063';
+let replyTarget = null;
+
+function packReply(r, body) {
+  if (!r) return body;
+  const meta = JSON.stringify({
+    id: Number(r.id),
+    author: String(r.author || '').slice(0, 64),
+    text: String(r.text || '').slice(0, 140),
+  });
+  return `${REPLY_MARK}${meta}${REPLY_END}${body ? '\n' + body : ''}`;
+}
+
+function unpackReply(raw) {
+  if (typeof raw !== 'string' || !raw.startsWith(REPLY_MARK)) {
+    return { reply: null, text: raw || '' };
+  }
+  const end = raw.indexOf(REPLY_END, REPLY_MARK.length);
+  if (end < 0) return { reply: null, text: raw };
+  try {
+    const meta = JSON.parse(raw.slice(REPLY_MARK.length, end));
+    let rest = raw.slice(end + 1);
+    if (rest.startsWith('\n')) rest = rest.slice(1);
+    return { reply: meta && typeof meta === 'object' ? meta : null, text: rest };
+  } catch {
+    return { reply: null, text: raw };
+  }
+}
+
+function msgPreviewText(raw) {
+  return unpackReply(raw).text;
+}
+
+function replyAuthorOf(chatId, m, chat = state.chats.find((c) => c.id === chatId)) {
+  if (!chat) return m?.senderName || 'Сообщение';
+  if (chat.type === 'channel') return chat.title || 'Канал';
+  if (isMine(m)) return state.me?.displayName || state.me?.username || 'Вы';
+  if (chat.type === 'dm') {
+    const peer = state.peers.get(chatId) || chat.peer;
+    return peer?.displayName || peer?.username || chat.title || 'Собеседник';
+  }
+  const list = state.members.get(chatId) || [];
+  const sender = list.find((x) => x.id === m.senderId);
+  return sender?.displayName || sender?.username || m.senderName || 'Участник';
+}
+
+function replySnippetOf(m, rawText) {
+  if (!m) return 'Сообщение';
+  if (m.kind === 'sticker') return 'Стикер';
+  const clean = unpackReply(rawText).text.replace(/\s+/g, ' ').trim();
+  if (clean) return clean.slice(0, 140);
+  const media = m.media || [];
+  if (media.length) return MEDIA_LABEL[media[0].kind] || 'Вложение';
+  return 'Сообщение';
+}
+
+function replyQuoteNode(reply) {
+  const q = document.createElement('button');
+  q.type = 'button';
+  q.className = 'msg-reply';
+  q.dataset.replyId = String(reply.id || '');
+  const a = document.createElement('span');
+  a.className = 'msg-reply-author';
+  a.textContent = reply.author || 'Сообщение';
+  const t = document.createElement('span');
+  t.className = 'msg-reply-text';
+  t.textContent = reply.text || 'Сообщение';
+  q.append(a, t);
+  return q;
+}
+
+function setReply(target) {
+  replyTarget = target || null;
+  const bar = $('#reply-bar');
+  const body = $('#chat-body');
+  if (!bar || !body) return;
+  if (!replyTarget) {
+    bar.hidden = true;
+    body.classList.remove('reply-open');
+    return;
+  }
+  $('#reply-author').textContent = replyTarget.author || 'Сообщение';
+  $('#reply-text').textContent = replyTarget.text || 'Сообщение';
+  bar.hidden = false;
+  body.classList.add('reply-open');
+}
+
+function clearReply() {
+  if (replyTarget || !$('#reply-bar')?.hidden) setReply(null);
+}
+
+function activateReplyById(msgId) {
+  const chatId = state.activeId;
+  if (!chatId || !msgId) return;
+  const list = state.messages.get(chatId) || [];
+  const m = list.find((x) => x.id === msgId);
+  if (!m) return;
+  const raw = m.kind === 'sticker' ? '' : (state.plain.get(plainKey(chatId, m.id)) ?? (K.isEncrypted(m.body) ? '' : m.body));
+  setReply({
+    id: m.id,
+    author: replyAuthorOf(chatId, m),
+    text: replySnippetOf(m, raw),
+  });
+}
+
 function messageNodes(chatId, list, texts, isChannelChat, seed = {}, animate = true) {
   const frag = document.createDocumentFragment();
   const chat = state.chats.find((c) => c.id === chatId);
@@ -3255,20 +3364,21 @@ function messageNodes(chatId, list, texts, isChannelChat, seed = {}, animate = t
     if (!animate) el.style.animation = 'none';
     if (!mine) addSenderName(el, chatId, m, chat);
     const media = m.media || [];
+    const { reply, text: cleanTxt } = unpackReply(texts[idx]);
+    if (reply) el.append(replyQuoteNode(reply));
     if (m.kind === 'sticker' && !media.length) {
       el.classList.add('sticker-msg');
       el.append(stickerNode(m.body));
     } else if (media.length) {
       el.classList.add('has-media');
-      if (media.length === 1 && media[0].kind === 'circle' && !texts[idx]) el.classList.add('solo-circle');
-      if (!texts[idx] && media.every((x) => x.kind === 'photo' || x.kind === 'video')) el.classList.add('solo-media');
-      el.append(mediaBlock(chatId, media, texts[idx], m));
+      if (!reply && media.length === 1 && media[0].kind === 'circle' && !cleanTxt) el.classList.add('solo-circle');
+      if (!reply && !cleanTxt && media.every((x) => x.kind === 'photo' || x.kind === 'video')) el.classList.add('solo-media');
+      el.append(mediaBlock(chatId, media, cleanTxt, m));
     } else {
       const t = document.createElement('span');
       t.className = 'txt';
-      const bodyTxt = texts[idx] || '';
-      fillMentions(t, bodyTxt);
-      if (EMOJI_QUICK_RE.test(bodyTxt)) paintEmoji(t);
+      fillMentions(t, cleanTxt);
+      if (EMOJI_QUICK_RE.test(cleanTxt)) paintEmoji(t);
       el.append(t);
     }
     el.append(messageMeta(chatId, m, chat));
@@ -3473,10 +3583,12 @@ async function appendMessage(chatId, m) {
   const isChannelChat = chat?.type === 'channel';
   if (isChannelChat && isChannelMemberNotice(m)) return;
   const text = await plainOf(chatId, m);
+  const { reply, text: cleanTxt } = unpackReply(text);
   if (m.kind === 'sticker') state.preview.set(chatId, 'Стикер');
-  else if (text) state.preview.set(chatId, text);
+  else if (cleanTxt) state.preview.set(chatId, cleanTxt);
   const media = m.media || [];
-  if (media.length && !text) state.preview.set(chatId, MEDIA_LABEL[media[0].kind] || 'Вложение');
+  if (media.length && !cleanTxt) state.preview.set(chatId, MEDIA_LABEL[media[0].kind] || 'Вложение');
+  else if (!media.length && reply && !cleanTxt) state.preview.set(chatId, 'Ответ');
   if (chatId !== state.activeId) return;
   /* пришло сообщение — собеседник уже не печатает */
   clearTyping();
@@ -3513,20 +3625,20 @@ async function appendMessage(chatId, m) {
   el.className = `msg ${mine ? 'mine' : 'them'}${grouped ? ' same' : ''}`;
   el.dataset.id = String(m.id);
   if (!mine) addSenderName(el, chatId, m, chat);
+  if (reply) el.append(replyQuoteNode(reply));
   if (m.kind === 'sticker' && !media.length) {
     el.classList.add('sticker-msg');
     el.append(stickerNode(m.body));
   } else if (media.length) {
     el.classList.add('has-media');
-    if (media.length === 1 && media[0].kind === 'circle' && !text) el.classList.add('solo-circle');
-    if (!text && media.every((x) => x.kind === 'photo' || x.kind === 'video')) el.classList.add('solo-media');
-    el.append(mediaBlock(chatId, media, text, m));
+    if (!reply && media.length === 1 && media[0].kind === 'circle' && !cleanTxt) el.classList.add('solo-circle');
+    if (!reply && !cleanTxt && media.every((x) => x.kind === 'photo' || x.kind === 'video')) el.classList.add('solo-media');
+    el.append(mediaBlock(chatId, media, cleanTxt, m));
   } else {
     const t = document.createElement('span');
     t.className = 'txt';
-    const bodyTxt = text || '';
-    fillMentions(t, bodyTxt);
-    if (EMOJI_QUICK_RE.test(bodyTxt)) paintEmoji(t);
+    fillMentions(t, cleanTxt);
+    if (EMOJI_QUICK_RE.test(cleanTxt)) paintEmoji(t);
     el.append(t);
   }
   el.append(messageMeta(chatId, m, chat));
@@ -3795,6 +3907,152 @@ sendBtn.addEventListener('click', (e) => {
 
 $('#btn-attach').append(icon('attach'));
 $('#btn-star').append(icon('star'));
+$('#reply-cancel')?.append(icon('close'));
+$('#swipe-ico')?.append(icon('reply'));
+$('#reply-cancel')?.addEventListener('click', clearReply);
+input.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && replyTarget) {
+    e.stopPropagation();
+    clearReply();
+  }
+});
+
+/* переход к исходному сообщению по клику на цитату + свайп для ответа */
+(() => {
+  const wrap = $('#messages');
+  const scrollBox = wrap?.parentElement;
+  const swipeIco = $('#swipe-ico');
+  if (!wrap || !scrollBox) return;
+
+  wrap.addEventListener('click', (e) => {
+    const q = e.target.closest('.msg-reply[data-reply-id]');
+    if (!q) return;
+    const id = q.dataset.replyId;
+    if (!id) return;
+    const target = [...wrap.querySelectorAll('.msg[data-id]')].find((el) => el.dataset.id === id);
+    if (!target) return toast('Сообщение выше в истории');
+    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    target.classList.remove('is-flash');
+    void target.offsetWidth;
+    target.classList.add('is-flash');
+    setTimeout(() => target.classList.remove('is-flash'), 1400);
+  });
+
+  let sx = 0;
+  let sy = 0;
+  let msgEl = null;
+  let dir = 0;
+  let mode = '';
+  let ready = false;
+  let icoBaseX = 0;
+  let icoBaseY = 0;
+
+  function resetSwipe(animateBack = false) {
+    if (!msgEl) return;
+    const el = msgEl;
+    el.classList.remove('is-swiping');
+    if (animateBack && mode === 'swipe') {
+      el.classList.add('is-swipe-back');
+      el.style.transform = 'translate3d(0,0,0)';
+      setTimeout(() => {
+        el.classList.remove('is-swipe-back');
+        if (!el.classList.contains('is-swiping')) el.style.transform = '';
+      }, 230);
+    } else {
+      el.style.transform = '';
+    }
+    if (swipeIco) {
+      swipeIco.hidden = true;
+      swipeIco.classList.remove('ready');
+      swipeIco.style.opacity = '0';
+    }
+    msgEl = null;
+    mode = '';
+    ready = false;
+  }
+
+  wrap.addEventListener('touchstart', (e) => {
+    if (e.touches.length !== 1 || !state.activeId || input.disabled) return;
+    if (e.target.closest('button, a, input, textarea, .aud-bar, .aud-track, .msg-reply')) return;
+    const el = e.target.closest('.msg[data-id]');
+    if (!el) return;
+    const t = e.touches[0];
+    sx = t.clientX;
+    sy = t.clientY;
+    msgEl = el;
+    dir = el.classList.contains('mine') ? -1 : 1;
+    mode = '';
+    ready = false;
+  }, { passive: true });
+
+  wrap.addEventListener('touchmove', (e) => {
+    if (!msgEl || e.touches.length !== 1) return;
+    if (mode === 'scroll') return;
+    const t = e.touches[0];
+    const dx = t.clientX - sx;
+    const dy = t.clientY - sy;
+
+    if (!mode) {
+      if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx) * 1.1) {
+        mode = 'scroll';
+        return;
+      }
+      if (dx * dir > 10 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+        mode = 'swipe';
+        msgEl.classList.remove('is-swipe-back');
+        msgEl.classList.add('is-swiping');
+        if (swipeIco) {
+          const boxRect = scrollBox.getBoundingClientRect();
+          const msgRect = msgEl.getBoundingClientRect();
+          icoBaseY = Math.round(msgRect.top - boxRect.top + msgRect.height / 2 - 16);
+          icoBaseX = dir > 0 ? 10 : Math.round(boxRect.width - 42);
+          swipeIco.hidden = false;
+          swipeIco.classList.remove('ready');
+        }
+      } else if (dx * dir < -12) {
+        mode = 'scroll';
+        return;
+      } else {
+        return;
+      }
+    }
+
+    e.preventDefault();
+    const raw = Math.max(0, dx * dir);
+    const shift = raw <= 52 ? raw * 0.72 : 52 * 0.72 + (raw - 52) * 0.24;
+    const clamped = Math.min(72, shift);
+    msgEl.style.transform = `translate3d(${(dir * clamped).toFixed(1)}px,0,0)`;
+
+    const nextReady = raw >= 48;
+    if (nextReady !== ready) {
+      ready = nextReady;
+      if (swipeIco) swipeIco.classList.toggle('ready', ready);
+      if (ready) navigator.vibrate?.(12);
+    }
+    if (swipeIco) {
+      const p = Math.min(1, raw / 48);
+      const sc = ready ? 1 : (0.72 + 0.28 * p);
+      swipeIco.style.opacity = String(p.toFixed(2));
+      swipeIco.style.transform = `translate3d(${icoBaseX}px,${icoBaseY}px,0) scale(${sc.toFixed(2)})`;
+    }
+  }, { passive: false });
+
+  const onTouchEnd = (e) => {
+    if (!msgEl) return;
+    const fire = e.type === 'touchend' && mode === 'swipe' && ready;
+    const id = fire ? Number(msgEl.dataset.id) : 0;
+    resetSwipe(true);
+    if (fire && id) {
+      closeAttach();
+      if (!$('#sticker-panel')?.hidden) closeStickers();
+      activateReplyById(id);
+      input.focus({ preventScroll: true });
+    }
+  };
+
+  wrap.addEventListener('touchend', onTouchEnd, { passive: true });
+  wrap.addEventListener('touchcancel', onTouchEnd, { passive: true });
+})();
 $('#sp-close').append(icon('close'));
 $('#sp-more').append(icon('dots'));
 $('#p-toggle').append(icon('play'));
@@ -3838,7 +4096,10 @@ $('#composer').addEventListener('submit', async (e) => {
 
   /* клавиатура была открыта — после отправки оставляем её на месте */
   const keepKeyboard = kbVisible;
+  const reply = replyTarget;
+  const rawBody = reply ? packReply(reply, text) : text;
   input.value = '';
+  clearReply();
   syncSend();
   fitInput();
   if (keepKeyboard && document.activeElement !== input) {
@@ -3847,17 +4108,26 @@ $('#composer').addEventListener('submit', async (e) => {
 
   try {
     const key = await getChatKey(chatId);
-    const payload = key ? await K.encryptText(key, text) : text;
-    await deliver(chatId, payload, [], text);
+    const payload = key ? await K.encryptText(key, rawBody) : rawBody;
+    await deliver(chatId, payload, [], rawBody);
   } catch (err) {
     input.value = text;
+    if (reply) setReply(reply);
     syncSend();
+    fitInput();
     toast(err.message);
   }
 });
 
 /* общий путь для любого сообщения: текст + вложения */
 async function deliver(chatId, payload, mediaIds, plainText = '') {
+  if (!payload && mediaIds?.length && replyTarget && chatId === state.activeId) {
+    const rawReply = packReply(replyTarget, '');
+    clearReply();
+    const key = await getChatKey(chatId);
+    payload = key ? await K.encryptText(key, rawReply) : rawReply;
+    plainText = rawReply;
+  }
   const { message } = await api(`/api/chats/${chatId}/messages`, {
     method: 'POST',
     body: JSON.stringify({ body: payload, media: mediaIds }),
@@ -3870,7 +4140,9 @@ async function deliver(chatId, payload, mediaIds, plainText = '') {
   }
   if (plainText) {
     state.plain.set(plainKey(chatId, message.id), plainText);
-    state.preview.set(chatId, plainText);
+    const cleanPrev = msgPreviewText(plainText);
+    if (cleanPrev) state.preview.set(chatId, cleanPrev);
+    else if (message.media?.length) state.preview.set(chatId, MEDIA_LABEL[message.media[0].kind] || 'Вложение');
   } else if (message.media?.length) {
     state.preview.set(chatId, MEDIA_LABEL[message.media[0].kind] || 'Вложение');
   }
@@ -4577,6 +4849,7 @@ async function sendSticker(id) {
       state.chats = [chat, ...state.chats.filter((c) => c.id !== chatId)].filter(Boolean);
       scheduleRenderChats();
     }
+    clearReply();
     stickerRecentsRemember(id);
     navigator.vibrate?.(8);
   } catch (err) {
@@ -7724,6 +7997,7 @@ function resetClientState() {
   readQueueUser = null;
   clearTimeout(readReconcileTimer);
   readReconcileTimer = 0;
+  clearReply();
   state.activeId = null;
   state.wsRetry = 0;
 }

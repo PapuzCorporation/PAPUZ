@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, interactive-widget=resizes-content">
 <meta name="theme-color" content="#05080a">
-<script src="/theme-init.js?v=222d"></script>
+<script src="/theme-init.js?v=222h"></script>
 <title>PAPUZ</title>
 <meta name="description" content="Тихий мессенджер для своих">
 <meta name="robots" content="index, follow, max-image-preview:large">
@@ -34,9 +34,9 @@
 <meta name="twitter:title" content="PAPUZ">
 <meta name="twitter:description" content="Тихий мессенджер для своих">
 <meta name="twitter:image" content="https://papuz.ru/og-image.png">
-<link rel="stylesheet" href="/app.css?v=222d">
-<link rel="modulepreload" href="/crypto.js?v=222d">
-<link rel="modulepreload" href="/media.js?v=222d">
+<link rel="stylesheet" href="/app.css?v=222h">
+<link rel="modulepreload" href="/crypto.js?v=222h">
+<link rel="modulepreload" href="/media.js?v=222h">
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -298,6 +298,19 @@
             <div class="glass-base"></div>
             <div class="glass-wall" id="glass-wall"></div>
             <div class="glass-shift" id="glass-shift"></div>
+          </div>
+
+          <div class="swipe-ico" id="swipe-ico" aria-hidden="true" hidden></div>
+
+          <div class="reply-bar" id="reply-bar" hidden>
+            <div class="reply-bar-inner">
+              <span class="reply-bar-line" aria-hidden="true"></span>
+              <div class="reply-bar-body">
+                <span class="reply-bar-author" id="reply-author"></span>
+                <span class="reply-bar-text" id="reply-text"></span>
+              </div>
+              <button type="button" class="reply-bar-close" id="reply-cancel" aria-label="Отменить ответ"></button>
+            </div>
           </div>
 
           <div class="typing" id="typing" hidden><span></span><span></span><span></span></div>
@@ -1143,7 +1156,7 @@
 <input type="file" id="sticker-files" accept="image/*" multiple hidden>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
-<script src="/app.js?v=222d" type="module"></script>
-<script src="/twemoji.min.js?v=222d" defer></script>
+<script src="/app.js?v=222h" type="module"></script>
+<script src="/twemoji.min.js?v=222h" defer></script>
 </body>
 </html>
