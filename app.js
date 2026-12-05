@@ -1,6 +1,6 @@
 /* PAPUZ — клиент */
-import * as K from './crypto.js?v=222h';
-import * as M from './media.js?v=222h';
+import * as K from './crypto.js?v=223';
+import * as M from './media.js?v=223';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -34,7 +34,7 @@ const state = {
 
 /* --------------------------------------------------------- быстрый старт */
 
-const ASSET_V = '222h';
+const ASSET_V = '223';
 const BOOT_CACHE_KEY = 'papuz-boot-v1';
 const LAST_CHAT_KEY = 'papuz-last-chat-v1';
 
@@ -651,12 +651,13 @@ function paintTheme(theme) {
   if (onThemeVisual) onThemeVisual();
 }
 
-function applyTheme(theme, persist = true) {
+function applyTheme(theme, persist = true, sync = persist) {
   if (!THEMES.includes(theme)) theme = 'dark';
   if (persist) {
     try { localStorage.setItem(THEME_KEY, theme); } catch { /* приватный режим */ }
   }
   paintTheme(theme);
+  if (sync && state.me) saveAccountPrefsSoon();
 }
 
 $$('[data-theme-set]').forEach((btn) => {
@@ -677,6 +678,7 @@ $('#snow-row').addEventListener('click', () => {
   snowPref = !snowPref;
   try { localStorage.setItem(SNOW_PREF_KEY, snowPref ? 'on' : 'off'); } catch { /* приватный режим */ }
   applySnow();
+  if (state.me) saveAccountPrefsSoon();
 });
 
 paintTheme(THEMES.includes(document.documentElement.dataset.theme)
@@ -896,7 +898,7 @@ function paintWallpaper() {
   syncWallTile();
 }
 
-function applyWallpaper(pattern, tone = wallTone, persist = true) {
+function applyWallpaper(pattern, tone = wallTone, persist = true, sync = persist) {
   if (pattern !== 'none' && !WALLPAPERS.includes(pattern)) pattern = 'none';
   if (!WALL_TONES.includes(tone)) tone = 'theme';
   if (pattern !== 'none') lastWallPattern = pattern;
@@ -909,6 +911,60 @@ function applyWallpaper(pattern, tone = wallTone, persist = true) {
     } catch { /* приватный режим */ }
   }
   paintWallpaper();
+  if (sync && state.me) saveAccountPrefsSoon();
+}
+
+let prefsSaveTimer = 0;
+function currentAppearancePrefs() {
+  const th = document.documentElement.dataset.theme;
+  return {
+    theme: THEMES.includes(th) ? th : 'dark',
+    wallpaper: wallPattern === 'none' || WALLPAPERS.includes(wallPattern) ? wallPattern : 'cosmos',
+    wallTone: WALL_TONES.includes(wallTone) ? wallTone : 'theme',
+    snow: snowPref ? 'on' : 'off',
+  };
+}
+
+function saveAccountPrefsNow() {
+  clearTimeout(prefsSaveTimer);
+  prefsSaveTimer = 0;
+  if (!state.me) return;
+  api('/api/me/prefs', {
+    method: 'PATCH',
+    body: JSON.stringify(currentAppearancePrefs()),
+  }).catch(() => {});
+}
+
+function saveAccountPrefsSoon() {
+  if (!state.me) return;
+  clearTimeout(prefsSaveTimer);
+  prefsSaveTimer = setTimeout(saveAccountPrefsNow, 250);
+}
+
+function applyAccountPrefs(prefs, { syncIfEmpty = false } = {}) {
+  if (!prefs || typeof prefs !== 'object') return;
+  const hasAny = Boolean(prefs.theme || prefs.wallpaper || prefs.wallTone || prefs.snow);
+  if (!hasAny) {
+    if (syncIfEmpty && state.me) saveAccountPrefsNow();
+    return;
+  }
+  if (prefs.theme && THEMES.includes(prefs.theme)) {
+    applyTheme(prefs.theme, true, false);
+  }
+  if (prefs.wallpaper || prefs.wallTone) {
+    const nextWp = prefs.wallpaper && (prefs.wallpaper === 'none' || WALLPAPERS.includes(prefs.wallpaper))
+      ? prefs.wallpaper
+      : wallPattern;
+    const nextTone = prefs.wallTone && WALL_TONES.includes(prefs.wallTone)
+      ? prefs.wallTone
+      : wallTone;
+    applyWallpaper(nextWp, nextTone, true, false);
+  }
+  if (prefs.snow === 'on' || prefs.snow === 'off') {
+    snowPref = prefs.snow !== 'off';
+    try { localStorage.setItem(SNOW_PREF_KEY, snowPref ? 'on' : 'off'); } catch { /* приватный режим */ }
+    applySnow();
+  }
 }
 
 {
@@ -1441,6 +1497,7 @@ $('#auth-form').addEventListener('submit', async (e) => {
 
   const password = $('#f-password').value;
   try {
+    let authData = null;
     if (authMode === 'register') {
       if ($('#f-password2').value !== password) {
         err.textContent = 'Пароли не совпадают';
@@ -1458,6 +1515,7 @@ $('#auth-form').addEventListener('submit', async (e) => {
           ...wrapped,
         }),
       });
+      authData = data;
       state.me = data.user;
       state.priv = pair.privateKey;
       await savePriv(pair.privateKey);
@@ -1467,6 +1525,7 @@ $('#auth-form').addEventListener('submit', async (e) => {
         skipAuthRedirect: true,
         body: JSON.stringify({ username: $('#f-username').value, password }),
       });
+      authData = data;
       state.me = data.user;
       if (data.keys) {
         state.priv = await K.unwrapIdentity(data.keys.encPriv, data.keys.kdfSalt, data.keys.kdfIter, password);
@@ -1481,6 +1540,7 @@ $('#auth-form').addEventListener('submit', async (e) => {
         await savePriv(pair.privateKey);
       }
     }
+    applyAccountPrefs(authData?.prefs, { syncIfEmpty: true });
     showApp();
     resumeRouteAfterAuth();
   } catch (e2) {
@@ -8219,6 +8279,11 @@ function connectWs({ force = false } = {}) {
       return;
     }
 
+    if (msg.type === 'prefs') {
+      applyAccountPrefs(msg.prefs, { syncIfEmpty: false });
+      return;
+    }
+
     if (msg.type === 'chats') {
       loadChats().catch(() => {});
       return;
@@ -9949,6 +10014,7 @@ $('#msg-input').addEventListener('focus', cancelKbClose);
       state.me = cached.user;
       state.stats = cached.stats;
       state.storage = cached.storage;
+      if (cached.prefs) applyAccountPrefs(cached.prefs, { syncIfEmpty: false });
       if (cached.snow) applySnowData(cached.snow);
       if (Array.isArray(cached.chats)) {
         state.chats = cached.chats;
@@ -9984,6 +10050,7 @@ $('#msg-input').addEventListener('focus', cancelKbClose);
     state.me = data.user;
     state.stats = data.stats;
     state.storage = data.storage;
+    if (data.prefs) applyAccountPrefs(data.prefs, { syncIfEmpty: true });
 
     if (!state.priv || cached?.uid !== data.user.id) {
       state.priv = (privEarly && cached?.uid === data.user.id)
