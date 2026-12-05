@@ -1,6 +1,6 @@
 /* PAPUZ — клиент */
-import * as K from './crypto.js?v=227';
-import * as M from './media.js?v=227';
+import * as K from './crypto.js?v=228';
+import * as M from './media.js?v=228';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -34,7 +34,7 @@ const state = {
 
 /* --------------------------------------------------------- быстрый старт */
 
-const ASSET_V = '227';
+const ASSET_V = '228';
 const BOOT_CACHE_KEY = 'papuz-boot-v1';
 const LAST_CHAT_KEY = 'papuz-last-chat-v1';
 
@@ -4247,7 +4247,22 @@ input.addEventListener('keydown', (e) => {
   });
 
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && ctxBack && !ctxBack.hidden) closeMsgCtx();
+    if (e.key === 'Escape' && ctxBack && !ctxBack.hidden) {
+      closeMsgCtx();
+      return;
+    }
+    if (e.code !== 'KeyR' || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+    if (!state.activeId || input.disabled || $('#chat-body')?.hidden) return;
+    if (ctxBack && !ctxBack.hidden) return;
+    const ae = document.activeElement;
+    if (ae && (ae.tagName === 'TEXTAREA' || ae.tagName === 'INPUT' || ae.tagName === 'SELECT' || ae.isContentEditable)) return;
+    const hovered = wrap.querySelector('.msg[data-id]:hover');
+    if (!hovered) return;
+    e.preventDefault();
+    closeAttach();
+    if (!$('#sticker-panel')?.hidden) closeStickers();
+    activateReplyById(Number(hovered.dataset.id));
+    input.focus({ preventScroll: true });
   });
 
   wrap.addEventListener('contextmenu', (e) => {
