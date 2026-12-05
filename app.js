@@ -1,6 +1,6 @@
 /* PAPUZ — клиент */
-import * as K from './crypto.js?v=225';
-import * as M from './media.js?v=225';
+import * as K from './crypto.js?v=226';
+import * as M from './media.js?v=226';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -34,7 +34,7 @@ const state = {
 
 /* --------------------------------------------------------- быстрый старт */
 
-const ASSET_V = '225';
+const ASSET_V = '226';
 const BOOT_CACHE_KEY = 'papuz-boot-v1';
 const LAST_CHAT_KEY = 'papuz-last-chat-v1';
 
@@ -1140,6 +1140,7 @@ function showAuth() {
   hideBoot();
   if (state.route) closeRouteSheets();
   clearReply();
+  $('#msg-ctx')?.setAttribute('hidden', '');
   document.documentElement.dataset.screen = 'auth';
   syncSnowLoop();
   $('#app').hidden = true;
@@ -2352,6 +2353,8 @@ const ICONS = {
   clock: { stroke: ['M12 3.7a8.3 8.3 0 1 0 0 16.6 8.3 8.3 0 0 0 0-16.6Z', 'M12 7.7v4.5l2.9 1.8'] },
   smile: { stroke: ['M12 3.7a8.3 8.3 0 1 0 0 16.6 8.3 8.3 0 0 0 0-16.6Z', 'M9 10h.01', 'M15 10h.01', 'M8.6 13.5a4.2 4.2 0 0 0 6.8 0'] },
   reply: { stroke: ['M9 14 4 9l5-5', 'M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5 5.5 5.5 0 0 1-5.5 5.5H11'] },
+  copy: { stroke: ['M9 9h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2Z', 'M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1'] },
+  down: { stroke: ['M6 9.5 12 15.5l6-6'] },
 };
 
 const ICON_CACHE = new Map();
@@ -3388,6 +3391,115 @@ function activateReplyById(msgId) {
   });
 }
 
+const REACTIONS = [
+  '❤️','👍','👎','🔥','🥰','👏','😁','🤔','🤯','😱','🤬','😢','🎉',
+  '🤩','🤮','💩','🙏','👌','🕊️','🤡','🥱','🥴','😍','🐳','❤️‍🔥','🌚',
+  '🌭','💯','🤣','⚡','🍌','🏆','💔','🤨','😐','🍓','🍾','💋','🖕',
+  '😈','😴','😭','🤓','👻','👨‍💻','👀','🎃','🙈',
+];
+
+function reactionNodes(chatId, m) {
+  const list = Array.isArray(m?.reactions) ? m.reactions : [];
+  if (!list.length) return null;
+  const wrap = document.createElement('div');
+  wrap.className = 'msg-reacts';
+  for (const r of list) {
+    if (!r || !r.emoji || !r.count) continue;
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = `msg-react${r.me ? ' is-me' : ''}`;
+    b.dataset.emoji = r.emoji;
+    const em = document.createElement('span');
+    em.className = 're';
+    em.textContent = r.emoji;
+    paintEmoji(em);
+    const cnt = document.createElement('span');
+    cnt.textContent = String(r.count);
+    b.append(em, cnt);
+    wrap.append(b);
+  }
+  return wrap.childElementCount ? wrap : null;
+}
+
+function updateMessageReactionsDOM(chatId, msgId) {
+  if (chatId !== state.activeId) return;
+  const list = state.messages.get(chatId) || [];
+  const m = list.find((x) => x.id === msgId);
+  if (!m) return;
+  const el = [...$$('#messages .msg[data-id]')].find((n) => Number(n.dataset.id) === msgId);
+  if (!el) return;
+  const old = el.querySelector('.msg-reacts');
+  const next = reactionNodes(chatId, m);
+  if (old && next) old.replaceWith(next);
+  else if (old) old.remove();
+  else if (next) {
+    const meta = el.querySelector('.meta');
+    if (meta) el.insertBefore(next, meta);
+    else el.append(next);
+  }
+}
+
+async function toggleReaction(chatId, msgId, emoji) {
+  if (!chatId || !msgId || !emoji) return;
+  try {
+    const res = await api(`/api/chats/${chatId}/messages/${msgId}/react`, {
+      method: 'POST',
+      body: JSON.stringify({ emoji }),
+    });
+    const list = state.messages.get(chatId) || [];
+    const m = list.find((x) => x.id === msgId);
+    if (m && Array.isArray(res.reactions)) {
+      m.reactions = res.reactions;
+      updateMessageReactionsDOM(chatId, msgId);
+    }
+  } catch (err) {
+    toast(err.message || 'Не удалось поставить реакцию');
+  }
+}
+
+function removeMessageById(chatId, msgId) {
+  const list = state.messages.get(chatId);
+  if (list) {
+    const next = list.filter((x) => x.id !== msgId);
+    state.messages.set(chatId, next);
+    const chat = state.chats.find((c) => c.id === chatId);
+    if (chat?.lastMessage?.id === msgId) {
+      const last = next[next.length - 1];
+      if (last) {
+        chat.lastMessage = {
+          id: last.id,
+          body: last.body,
+          at: last.at,
+          mine: isMine(last),
+          kind: last.kind,
+          media: last.media?.[0]?.kind || null,
+        };
+      } else {
+        chat.lastMessage = null;
+      }
+      state.preview.delete(chatId);
+      decryptPreviews();
+      scheduleRenderChats();
+    }
+  }
+  if (chatId === state.activeId) {
+    const el = [...$$('#messages .msg[data-id]')].find((n) => Number(n.dataset.id) === msgId);
+    if (el) el.remove();
+    if (replyTarget?.id === msgId) clearReply();
+  }
+}
+
+async function deleteOwnMessage(chatId, msgId) {
+  if (!chatId || !msgId) return;
+  try {
+    await api(`/api/chats/${chatId}/messages/${msgId}`, { method: 'DELETE' });
+    removeMessageById(chatId, msgId);
+    navigator.vibrate?.(10);
+  } catch (err) {
+    toast(err.message || 'Не удалось удалить сообщение');
+  }
+}
+
 function messageNodes(chatId, list, texts, isChannelChat, seed = {}, animate = true) {
   const frag = document.createDocumentFragment();
   const chat = state.chats.find((c) => c.id === chatId);
@@ -3441,6 +3553,8 @@ function messageNodes(chatId, list, texts, isChannelChat, seed = {}, animate = t
       if (EMOJI_QUICK_RE.test(cleanTxt)) paintEmoji(t);
       el.append(t);
     }
+    const reacts = reactionNodes(chatId, m);
+    if (reacts) el.append(reacts);
     el.append(messageMeta(chatId, m, chat));
     frag.append(el);
 
@@ -3701,6 +3815,8 @@ async function appendMessage(chatId, m) {
     if (EMOJI_QUICK_RE.test(cleanTxt)) paintEmoji(t);
     el.append(t);
   }
+  const reacts = reactionNodes(chatId, m);
+  if (reacts) el.append(reacts);
   el.append(messageMeta(chatId, m, chat));
   wrap.append(el);
   if (nearBottom || mine) {
@@ -3984,7 +4100,171 @@ input.addEventListener('keydown', (e) => {
   const swipeIco = $('#swipe-ico');
   if (!wrap || !scrollBox) return;
 
+  const ctxBack = $('#msg-ctx');
+  const ctxCard = $('#msg-ctx-card');
+  const ctxStrip = $('#msg-ctx-strip');
+  const ctxGrid = $('#msg-ctx-grid');
+  const ctxMore = $('#msg-ctx-more');
+  const ctxReply = $('#ctx-reply');
+  const ctxCopy = $('#ctx-copy');
+  const ctxDel = $('#ctx-del');
+
+  ctxMore?.append(icon('down'));
+  ctxReply?.querySelector('.ctx-ico')?.append(icon('reply'));
+  ctxCopy?.querySelector('.ctx-ico')?.append(icon('copy'));
+  ctxDel?.querySelector('.ctx-ico')?.append(icon('trash'));
+
+  let ctxTarget = null;
+  let ctxBuilt = false;
+
+  function buildCtxReactions() {
+    if (ctxBuilt || !ctxStrip || !ctxGrid) return;
+    const makeBtn = (emo) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'msg-ctx-emo';
+      b.dataset.emoji = emo;
+      b.textContent = emo;
+      paintEmoji(b);
+      return b;
+    };
+    for (const emo of REACTIONS.slice(0, 12)) ctxStrip.append(makeBtn(emo));
+    for (const emo of REACTIONS) ctxGrid.append(makeBtn(emo));
+    ctxBuilt = true;
+  }
+
+  function closeMsgCtx() {
+    if (!ctxBack || ctxBack.hidden) return;
+    ctxBack.classList.remove('on');
+    setTimeout(() => {
+      if (!ctxBack.classList.contains('on')) {
+        ctxBack.hidden = true;
+        if (ctxGrid) ctxGrid.hidden = true;
+        ctxMore?.classList.remove('open');
+      }
+    }, 150);
+    ctxTarget = null;
+  }
+
+  function positionCtxCard(anchorRect) {
+    if (!ctxCard) return;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const cardW = Math.min(324, vw - 24);
+    const estH = 220;
+    const left = Math.max(12, Math.min(vw - cardW - 12, anchorRect.left + anchorRect.width / 2 - cardW / 2));
+    let top = anchorRect.top - estH - 8;
+    if (top < 16) top = Math.min(vh - estH - 16, anchorRect.bottom + 8);
+    top = Math.max(16, Math.min(vh - 180, top));
+    ctxCard.style.left = Math.round(left) + 'px';
+    ctxCard.style.top = Math.round(top) + 'px';
+  }
+
+  function openMsgCtx(el, anchorRect) {
+    const chatId = state.activeId;
+    const msgId = Number(el?.dataset?.id || 0);
+    if (!chatId || !msgId || !ctxBack) return;
+    const m = (state.messages.get(chatId) || []).find((x) => x.id === msgId);
+    if (!m) return;
+
+    buildCtxReactions();
+    ctxTarget = { chatId, msgId, m };
+
+    const myReact = (m.reactions || []).find((r) => r.me)?.emoji || '';
+    for (const b of ctxBack.querySelectorAll('.msg-ctx-emo')) {
+      b.classList.toggle('is-me', b.dataset.emoji === myReact);
+    }
+    if (ctxGrid) ctxGrid.hidden = true;
+    ctxMore?.classList.remove('open');
+
+    const raw = m.kind === 'sticker' ? '' : (state.plain.get(plainKey(chatId, m.id)) ?? (K.isEncrypted(m.body) ? '' : m.body));
+    const cleanTxt = m.kind === 'sticker' ? '' : unpackReply(raw).text.trim();
+
+    if (ctxReply) ctxReply.hidden = Boolean(input.disabled);
+    if (ctxCopy) ctxCopy.hidden = !cleanTxt;
+    if (ctxDel) ctxDel.hidden = !isMine(m);
+
+    positionCtxCard(anchorRect || el.getBoundingClientRect());
+    ctxBack.hidden = false;
+    requestAnimationFrame(() => ctxBack.classList.add('on'));
+  }
+
+  ctxMore?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (!ctxGrid) return;
+    const open = ctxGrid.hidden;
+    ctxGrid.hidden = !open;
+    ctxMore.classList.toggle('open', open);
+    if (open && ctxCard) {
+      const r = ctxCard.getBoundingClientRect();
+      if (r.bottom > window.innerHeight - 12) {
+        ctxCard.style.top = Math.max(12, window.innerHeight - r.height - 12) + 'px';
+      }
+    }
+  });
+
+  ctxBack?.addEventListener('click', (e) => {
+    const emoBtn = e.target.closest('.msg-ctx-emo[data-emoji]');
+    if (emoBtn && ctxTarget) {
+      const { chatId, msgId } = ctxTarget;
+      closeMsgCtx();
+      toggleReaction(chatId, msgId, emoBtn.dataset.emoji);
+      return;
+    }
+    if (!e.target.closest('#msg-ctx-card')) closeMsgCtx();
+  });
+
+  ctxReply?.addEventListener('click', () => {
+    if (!ctxTarget) return;
+    const { msgId } = ctxTarget;
+    closeMsgCtx();
+    closeAttach();
+    if (!$('#sticker-panel')?.hidden) closeStickers();
+    activateReplyById(msgId);
+    input.focus({ preventScroll: true });
+  });
+
+  ctxCopy?.addEventListener('click', async () => {
+    if (!ctxTarget) return;
+    const { chatId, m } = ctxTarget;
+    const raw = state.plain.get(plainKey(chatId, m.id)) ?? (K.isEncrypted(m.body) ? '' : m.body);
+    const cleanTxt = unpackReply(raw).text.trim();
+    closeMsgCtx();
+    if (!cleanTxt) return;
+    try {
+      await navigator.clipboard.writeText(cleanTxt);
+      toast('Скопировано');
+    } catch {
+      toast('Не удалось скопировать');
+    }
+  });
+
+  ctxDel?.addEventListener('click', () => {
+    if (!ctxTarget) return;
+    const { chatId, msgId } = ctxTarget;
+    closeMsgCtx();
+    deleteOwnMessage(chatId, msgId);
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && ctxBack && !ctxBack.hidden) closeMsgCtx();
+  });
+
+  wrap.addEventListener('contextmenu', (e) => {
+    const el = e.target.closest('.msg[data-id]');
+    if (!el) return;
+    e.preventDefault();
+    openMsgCtx(el, { left: e.clientX, top: e.clientY, width: 1, height: 1, bottom: e.clientY });
+  });
+
   wrap.addEventListener('click', (e) => {
+    const rb = e.target.closest('.msg-react[data-emoji]');
+    if (rb) {
+      const msgNode = rb.closest('.msg[data-id]');
+      const msgId = Number(msgNode?.dataset.id || 0);
+      if (state.activeId && msgId) toggleReaction(state.activeId, msgId, rb.dataset.emoji);
+      return;
+    }
     const q = e.target.closest('.msg-reply[data-reply-id]');
     if (!q) return;
     const id = q.dataset.replyId;
@@ -4006,6 +4286,15 @@ input.addEventListener('keydown', (e) => {
   let ready = false;
   let icoBaseX = 0;
   let icoBaseY = 0;
+  let pressTimer = 0;
+  let pressFired = false;
+
+  function clearPress() {
+    if (pressTimer) {
+      clearTimeout(pressTimer);
+      pressTimer = 0;
+    }
+  }
 
   function resetSwipe(animateBack = false) {
     if (!msgEl) return;
@@ -4032,17 +4321,29 @@ input.addEventListener('keydown', (e) => {
   }
 
   wrap.addEventListener('touchstart', (e) => {
-    if (e.touches.length !== 1 || !state.activeId || input.disabled) return;
-    if (e.target.closest('button, a, input, textarea, .aud-bar, .aud-track, .msg-reply')) return;
+    clearPress();
+    pressFired = false;
+    if (e.touches.length !== 1 || !state.activeId) return;
+    if (e.target.closest('button, a, input, textarea, .aud-bar, .aud-track, .msg-reply, .msg-react')) return;
     const el = e.target.closest('.msg[data-id]');
     if (!el) return;
     const t = e.touches[0];
     sx = t.clientX;
     sy = t.clientY;
     msgEl = el;
-    dir = el.classList.contains('mine') ? -1 : 1;
+    dir = (input.disabled ? 0 : (el.classList.contains('mine') ? -1 : 1));
     mode = '';
     ready = false;
+    pressTimer = setTimeout(() => {
+      pressTimer = 0;
+      if (!msgEl || mode) return;
+      pressFired = true;
+      mode = 'menu';
+      navigator.vibrate?.(16);
+      const targetEl = msgEl;
+      resetSwipe(false);
+      openMsgCtx(targetEl);
+    }, 390);
   }, { passive: true });
 
   wrap.addEventListener('touchmove', (e) => {
@@ -4051,6 +4352,8 @@ input.addEventListener('keydown', (e) => {
     const t = e.touches[0];
     const dx = t.clientX - sx;
     const dy = t.clientY - sy;
+    if (Math.abs(dx) > 8 || Math.abs(dy) > 8) clearPress();
+    if (!dir) return;
 
     if (!mode) {
       if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx) * 1.1) {
@@ -4098,6 +4401,11 @@ input.addEventListener('keydown', (e) => {
   }, { passive: false });
 
   const onTouchEnd = (e) => {
+    clearPress();
+    if (pressFired) {
+      pressFired = false;
+      return;
+    }
     if (!msgEl) return;
     const fire = e.type === 'touchend' && mode === 'swipe' && ready;
     const id = fire ? Number(msgEl.dataset.id) : 0;
@@ -8281,6 +8589,31 @@ function connectWs({ force = false } = {}) {
 
     if (msg.type === 'prefs') {
       applyAccountPrefs(msg.prefs, { syncIfEmpty: false });
+      return;
+    }
+
+    if (msg.type === 'reaction') {
+      const chatId = Number(msg.chatId);
+      const msgId = Number(msg.messageId);
+      const list = state.messages.get(chatId) || [];
+      const m = list.find((x) => x.id === msgId);
+      if (m && Array.isArray(msg.reactions)) {
+        const prevMe = new Set((m.reactions || []).filter((r) => r.me).map((r) => r.emoji));
+        const isActor = msg.actorId === state.me?.id;
+        m.reactions = msg.reactions.map((r) => ({
+          emoji: r.emoji,
+          count: Number(r.count) || 0,
+          me: isActor ? r.emoji === msg.actorEmoji : prevMe.has(r.emoji),
+        }));
+        updateMessageReactionsDOM(chatId, msgId);
+      }
+      return;
+    }
+
+    if (msg.type === 'msg-deleted') {
+      const chatId = Number(msg.chatId);
+      const msgId = Number(msg.messageId);
+      if (chatId && msgId) removeMessageById(chatId, msgId);
       return;
     }
 

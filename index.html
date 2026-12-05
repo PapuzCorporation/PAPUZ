@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, interactive-widget=resizes-content">
 <meta name="theme-color" content="#05080a">
-<script src="/theme-init.js?v=225"></script>
+<script src="/theme-init.js?v=226"></script>
 <title>PAPUZ</title>
 <meta name="description" content="Тихий мессенджер для своих">
 <meta name="robots" content="index, follow, max-image-preview:large">
@@ -34,9 +34,9 @@
 <meta name="twitter:title" content="PAPUZ">
 <meta name="twitter:description" content="Тихий мессенджер для своих">
 <meta name="twitter:image" content="https://papuz.ru/og-image.png">
-<link rel="stylesheet" href="/app.css?v=225">
-<link rel="modulepreload" href="/crypto.js?v=225">
-<link rel="modulepreload" href="/media.js?v=225">
+<link rel="stylesheet" href="/app.css?v=226">
+<link rel="modulepreload" href="/crypto.js?v=226">
+<link rel="modulepreload" href="/media.js?v=226">
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -1155,8 +1155,23 @@
 
 <input type="file" id="sticker-files" accept="image/*" multiple hidden>
 
+<div class="msg-ctx-back" id="msg-ctx" hidden>
+  <div class="msg-ctx-card" id="msg-ctx-card" role="menu">
+    <div class="msg-ctx-reacts" id="msg-ctx-reacts">
+      <div class="msg-ctx-strip" id="msg-ctx-strip"></div>
+      <button type="button" class="msg-ctx-more" id="msg-ctx-more" aria-label="Все реакции"></button>
+    </div>
+    <div class="msg-ctx-grid" id="msg-ctx-grid" hidden></div>
+    <div class="msg-ctx-actions">
+      <button type="button" class="msg-ctx-btn" id="ctx-reply"><span class="ctx-ico"></span>Ответить</button>
+      <button type="button" class="msg-ctx-btn" id="ctx-copy"><span class="ctx-ico"></span>Копировать</button>
+      <button type="button" class="msg-ctx-btn is-danger" id="ctx-del" hidden><span class="ctx-ico"></span>Удалить</button>
+    </div>
+  </div>
+</div>
+
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
-<script src="/app.js?v=225" type="module"></script>
-<script src="/twemoji.min.js?v=225" defer></script>
+<script src="/app.js?v=226" type="module"></script>
+<script src="/twemoji.min.js?v=226" defer></script>
 </body>
 </html>
