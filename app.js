@@ -1,6 +1,6 @@
 /* PAPUZ — клиент */
-import * as K from './crypto.js?v=231';
-import * as M from './media.js?v=231';
+import * as K from './crypto.js?v=232';
+import * as M from './media.js?v=232';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -34,7 +34,7 @@ const state = {
 
 /* --------------------------------------------------------- быстрый старт */
 
-const ASSET_V = '231';
+const ASSET_V = '232';
 const BOOT_CACHE_KEY = 'papuz-boot-v1';
 const LAST_CHAT_KEY = 'papuz-last-chat-v1';
 
@@ -3440,8 +3440,7 @@ function updateMessageReactionsDOM(chatId, msgId) {
     if (meta) el.insertBefore(next, meta);
     else el.append(next);
   }
-  const dh = wrap.scrollHeight - prevH;
-  if (dh && atBottom) wrap.scrollTop += dh;
+  if (atBottom) wrap.scrollTop = wrap.scrollHeight;
 }
 
 async function toggleReaction(chatId, msgId, emoji) {
