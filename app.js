@@ -1,6 +1,6 @@
 /* PAPUZ — клиент */
-import * as K from './crypto.js?v=229';
-import * as M from './media.js?v=229';
+import * as K from './crypto.js?v=230';
+import * as M from './media.js?v=230';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -34,7 +34,7 @@ const state = {
 
 /* --------------------------------------------------------- быстрый старт */
 
-const ASSET_V = '229';
+const ASSET_V = '230';
 const BOOT_CACHE_KEY = 'papuz-boot-v1';
 const LAST_CHAT_KEY = 'papuz-last-chat-v1';
 
@@ -4286,17 +4286,36 @@ input.addEventListener('keydown', (e) => {
       return;
     }
     const q = e.target.closest('.msg-reply[data-reply-id]');
-    if (!q) return;
-    const id = q.dataset.replyId;
-    if (!id) return;
-    const target = [...wrap.querySelectorAll('.msg[data-id]')].find((el) => el.dataset.id === id);
-    if (!target) return toast('Сообщение выше в истории');
-    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    target.classList.remove('is-flash');
-    void target.offsetWidth;
-    target.classList.add('is-flash');
-    setTimeout(() => target.classList.remove('is-flash'), 1400);
+    if (q) {
+      const id = q.dataset.replyId;
+      if (!id) return;
+      const target = [...wrap.querySelectorAll('.msg[data-id]')].find((el) => el.dataset.id === id);
+      if (!target) return toast('Сообщение выше в истории');
+      target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      target.classList.remove('is-flash');
+      void target.offsetWidth;
+      target.classList.add('is-flash');
+      setTimeout(() => target.classList.remove('is-flash'), 1400);
+      return;
+    }
+
+    if (swipeJustEnded) return;
+    if (e.target.closest('a, button, .mention, .msg-reply, .msg-react, .sticker-img, .media-img, .media-video, .media-file, .aud-bar, .aud-play, .aud-more, input, textarea, video, audio')) return;
+    let el = e.target.closest('.msg[data-id]');
+    if (!el && !e.target.closest('.msg-day, .msg-system')) {
+      const cy = e.clientY;
+      for (const mNode of wrap.querySelectorAll('.msg[data-id]')) {
+        const r = mNode.getBoundingClientRect();
+        if (cy >= r.top && cy <= r.bottom) {
+          el = mNode;
+          break;
+        }
+      }
+    }
+    if (el) openMsgCtx(el);
   });
+
+
 
   let sx = 0;
   let sy = 0;
@@ -4306,15 +4325,7 @@ input.addEventListener('keydown', (e) => {
   let ready = false;
   let icoBaseX = 0;
   let icoBaseY = 0;
-  let pressTimer = 0;
-  let pressFired = false;
-
-  function clearPress() {
-    if (pressTimer) {
-      clearTimeout(pressTimer);
-      pressTimer = 0;
-    }
-  }
+  let swipeJustEnded = false;
 
   function resetSwipe(animateBack = false) {
     if (!msgEl) return;
@@ -4341,9 +4352,7 @@ input.addEventListener('keydown', (e) => {
   }
 
   wrap.addEventListener('touchstart', (e) => {
-    clearPress();
-    pressFired = false;
-    if (e.touches.length !== 1 || !state.activeId) return;
+    if (e.touches.length !== 1 || !state.activeId || input.disabled) return;
     if (e.target.closest('button, a, input, textarea, .aud-bar, .aud-track, .msg-reply, .msg-react')) return;
     const el = e.target.closest('.msg[data-id]');
     if (!el) return;
@@ -4351,19 +4360,9 @@ input.addEventListener('keydown', (e) => {
     sx = t.clientX;
     sy = t.clientY;
     msgEl = el;
-    dir = (input.disabled ? 0 : (el.classList.contains('mine') ? -1 : 1));
+    dir = el.classList.contains('mine') ? -1 : 1;
     mode = '';
     ready = false;
-    pressTimer = setTimeout(() => {
-      pressTimer = 0;
-      if (!msgEl || mode) return;
-      pressFired = true;
-      mode = 'menu';
-      navigator.vibrate?.(16);
-      const targetEl = msgEl;
-      resetSwipe(false);
-      openMsgCtx(targetEl);
-    }, 270);
   }, { passive: true });
 
   wrap.addEventListener('touchmove', (e) => {
@@ -4372,8 +4371,6 @@ input.addEventListener('keydown', (e) => {
     const t = e.touches[0];
     const dx = t.clientX - sx;
     const dy = t.clientY - sy;
-    if (Math.abs(dx) > 8 || Math.abs(dy) > 8) clearPress();
-    if (!dir) return;
 
     if (!mode) {
       if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx) * 1.1) {
@@ -4421,12 +4418,11 @@ input.addEventListener('keydown', (e) => {
   }, { passive: false });
 
   const onTouchEnd = (e) => {
-    clearPress();
-    if (pressFired) {
-      pressFired = false;
-      return;
-    }
     if (!msgEl) return;
+    if (mode === 'swipe') {
+      swipeJustEnded = true;
+      setTimeout(() => { swipeJustEnded = false; }, 100);
+    }
     const fire = e.type === 'touchend' && mode === 'swipe' && ready;
     const id = fire ? Number(msgEl.dataset.id) : 0;
     resetSwipe(true);
