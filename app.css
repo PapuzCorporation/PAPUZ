@@ -1198,7 +1198,10 @@ html[data-route][data-route-guest="1"] .sheet-close{display:none}
 .pf-nick{color:var(--muted-2);font-size:13.5px;cursor:pointer;
   -webkit-tap-highlight-color:transparent;transition:opacity .15s}
 .pf-nick:active{opacity:.55}
-.nick-copy{cursor:pointer;-webkit-tap-highlight-color:transparent}
+.nick-copy{cursor:pointer;-webkit-tap-highlight-color:transparent;transition:opacity .15s}
+.nick-copy:active{opacity:.55}
+#g-sub{cursor:default}
+#g-sub:active{opacity:1}
 #g-sub{margin-bottom:12px}
 #g-about{
   margin:-2px 0 16px;color:var(--ink);font-size:13.5px;line-height:1.5;
