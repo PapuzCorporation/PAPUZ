@@ -1,6 +1,6 @@
 /* PAPUZ — клиент */
-import * as K from './crypto.js?v=230';
-import * as M from './media.js?v=230';
+import * as K from './crypto.js?v=231';
+import * as M from './media.js?v=231';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -34,7 +34,7 @@ const state = {
 
 /* --------------------------------------------------------- быстрый старт */
 
-const ASSET_V = '230';
+const ASSET_V = '231';
 const BOOT_CACHE_KEY = 'papuz-boot-v1';
 const LAST_CHAT_KEY = 'papuz-last-chat-v1';
 
@@ -3426,8 +3426,11 @@ function updateMessageReactionsDOM(chatId, msgId) {
   const list = state.messages.get(chatId) || [];
   const m = list.find((x) => x.id === msgId);
   if (!m) return;
+  const wrap = $('#messages');
   const el = [...$$('#messages .msg[data-id]')].find((n) => Number(n.dataset.id) === msgId);
-  if (!el) return;
+  if (!el || !wrap) return;
+  const prevH = wrap.scrollHeight;
+  const atBottom = messagesAtBottom || (wrap.scrollTop + wrap.clientHeight >= prevH - 60);
   const old = el.querySelector('.msg-reacts');
   const next = reactionNodes(chatId, m);
   if (old && next) old.replaceWith(next);
@@ -3437,6 +3440,8 @@ function updateMessageReactionsDOM(chatId, msgId) {
     if (meta) el.insertBefore(next, meta);
     else el.append(next);
   }
+  const dh = wrap.scrollHeight - prevH;
+  if (dh && atBottom) wrap.scrollTop += dh;
 }
 
 async function toggleReaction(chatId, msgId, emoji) {

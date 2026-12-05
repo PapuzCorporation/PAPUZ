@@ -4287,6 +4287,7 @@ html.crop-open,html.crop-open body{overflow:hidden;overscroll-behavior:none}
 
 /* ------------------------------------------------------------ реакции и меню */
 .msg-reacts{display:flex;flex-wrap:wrap;gap:4px;margin:5px 0 1px}
+.msg.mine .msg-reacts{justify-content:flex-end}
 .msg.sticker-msg .msg-reacts{margin-top:6px}
 .msg-react{display:inline-flex;align-items:center;gap:4px;height:25px;padding:0 8px;
   border-radius:999px;border:1px solid var(--line-strong);
