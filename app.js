@@ -1,6 +1,6 @@
 /* PAPUZ — клиент */
-import * as K from './crypto.js?v=233';
-import * as M from './media.js?v=233';
+import * as K from './crypto.js?v=234';
+import * as M from './media.js?v=234';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -34,7 +34,7 @@ const state = {
 
 /* --------------------------------------------------------- быстрый старт */
 
-const ASSET_V = '233';
+const ASSET_V = '234';
 const BOOT_CACHE_KEY = 'papuz-boot-v1';
 const LAST_CHAT_KEY = 'papuz-last-chat-v1';
 
@@ -2355,6 +2355,7 @@ const ICONS = {
   reply: { stroke: ['M9 14 4 9l5-5', 'M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5 5.5 5.5 0 0 1-5.5 5.5H11'] },
   copy: { stroke: ['M9 9h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2Z', 'M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1'] },
   down: { stroke: ['M6 9.5 12 15.5l6-6'] },
+  eye: { stroke: ['M2.2 12s3.6-5.8 9.8-5.8 9.8 5.8 9.8 5.8-3.6 5.8-9.8 5.8S2.2 12 2.2 12Z', 'M12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 1 0 0-5Z'] },
 };
 
 const ICON_CACHE = new Map();
@@ -3255,9 +3256,25 @@ function stickerNode(id) {
   return img;
 }
 
+function formatViews(n) {
+  const v = Math.max(0, Number(n) || 0);
+  if (v < 1000) return String(v);
+  if (v < 1_000_000) return (v / 1000).toFixed(v < 10_000 ? 1 : 0).replace(/\.0$/, '') + 'K';
+  return (v / 1_000_000).toFixed(1).replace(/\.0$/, '') + 'M';
+}
+
 function messageMeta(chatId, m, chat = state.chats.find((c) => c.id === chatId)) {
   const meta = document.createElement('span');
   meta.className = 'meta';
+  if (chat?.type === 'channel') {
+    const vw = document.createElement('span');
+    vw.className = 'views';
+    const vc = document.createElement('span');
+    vc.className = 'vc';
+    vc.textContent = formatViews(m.views ?? 1);
+    vw.append(icon('eye'), vc);
+    meta.append(vw);
+  }
   const t = document.createElement('span');
   t.className = 'time';
   t.textContent = hhmm(m.at);
@@ -3421,6 +3438,78 @@ function reactionNodes(chatId, m) {
   return wrap.childElementCount ? wrap : null;
 }
 
+function buildMessageFoot(chatId, m, chat) {
+  const foot = document.createElement('div');
+  foot.className = 'msg-foot';
+  const reacts = reactionNodes(chatId, m);
+  if (reacts) foot.append(reacts);
+  foot.append(messageMeta(chatId, m, chat));
+  return foot;
+}
+
+function updateMessageViewsDOM(chatId, viewsMap) {
+  if (!viewsMap || chatId !== state.activeId) return;
+  const list = state.messages.get(chatId) || [];
+  const byId = new Map();
+  for (const m of list) byId.set(m.id, m);
+  const els = new Map();
+  for (const el of $$('#messages .msg[data-id]')) els.set(Number(el.dataset.id), el);
+  for (const [k, count] of Object.entries(viewsMap)) {
+    const id = Number(k);
+    const cnt = Number(count) || 0;
+    const m = byId.get(id);
+    if (m) m.views = cnt;
+    const vc = els.get(id)?.querySelector('.views .vc');
+    if (vc) vc.textContent = formatViews(cnt);
+  }
+}
+
+const channelViewedSent = new Set();
+const channelViewQueue = new Map();
+let channelViewTimer = 0;
+
+function flushChannelViews() {
+  channelViewTimer = 0;
+  for (const [chatId, set] of channelViewQueue) {
+    const ids = [...set].slice(0, 50);
+    set.clear();
+    if (!ids.length) continue;
+    api(`/api/chats/${chatId}/views`, {
+      method: 'POST',
+      body: JSON.stringify({ ids }),
+    }).then((res) => {
+      if (res?.views) updateMessageViewsDOM(chatId, res.views);
+    }).catch(() => {});
+  }
+}
+
+function queueChannelView(chatId, msgId) {
+  if (!chatId || !msgId || !state.me) return;
+  const k = `${chatId}:${msgId}`;
+  if (channelViewedSent.has(k)) return;
+  channelViewedSent.add(k);
+  let set = channelViewQueue.get(chatId);
+  if (!set) {
+    set = new Set();
+    channelViewQueue.set(chatId, set);
+  }
+  set.add(msgId);
+  if (!channelViewTimer) channelViewTimer = setTimeout(flushChannelViews, 280);
+}
+
+const channelViewIO = new IntersectionObserver((entries) => {
+  const chatId = state.activeId;
+  if (!chatId) return;
+  const chat = state.chats.find((c) => c.id === chatId);
+  if (chat?.type !== 'channel') return;
+  for (const e of entries) {
+    if (!e.isIntersecting) continue;
+    channelViewIO.unobserve(e.target);
+    const id = Number(e.target.dataset.id || 0);
+    if (id) queueChannelView(chatId, id);
+  }
+}, { root: $('#messages'), threshold: 0.2 });
+
 function updateMessageReactionsDOM(chatId, msgId) {
   if (chatId !== state.activeId) return;
   const list = state.messages.get(chatId) || [];
@@ -3431,14 +3520,15 @@ function updateMessageReactionsDOM(chatId, msgId) {
   if (!el || !wrap) return;
   const prevH = wrap.scrollHeight;
   const atBottom = messagesAtBottom || (wrap.scrollTop + wrap.clientHeight >= prevH - 60);
-  const old = el.querySelector('.msg-reacts');
+  const foot = el.querySelector('.msg-foot') || el;
+  const old = foot.querySelector('.msg-reacts');
   const next = reactionNodes(chatId, m);
   if (old && next) old.replaceWith(next);
   else if (old) old.remove();
   else if (next) {
-    const meta = el.querySelector('.meta');
-    if (meta) el.insertBefore(next, meta);
-    else el.append(next);
+    const meta = foot.querySelector('.meta');
+    if (meta) foot.insertBefore(next, meta);
+    else foot.append(next);
   }
   if (atBottom) wrap.scrollTop = wrap.scrollHeight;
 }
@@ -3557,9 +3647,8 @@ function messageNodes(chatId, list, texts, isChannelChat, seed = {}, animate = t
       if (EMOJI_QUICK_RE.test(cleanTxt)) paintEmoji(t);
       el.append(t);
     }
-    const reacts = reactionNodes(chatId, m);
-    if (reacts) el.append(reacts);
-    el.append(messageMeta(chatId, m, chat));
+    el.append(buildMessageFoot(chatId, m, chat));
+    if (isChannelChat) channelViewIO.observe(el);
     frag.append(el);
 
     lastSender = m.senderId;
@@ -3819,9 +3908,8 @@ async function appendMessage(chatId, m) {
     if (EMOJI_QUICK_RE.test(cleanTxt)) paintEmoji(t);
     el.append(t);
   }
-  const reacts = reactionNodes(chatId, m);
-  if (reacts) el.append(reacts);
-  el.append(messageMeta(chatId, m, chat));
+  el.append(buildMessageFoot(chatId, m, chat));
+  if (isChannelChat) channelViewIO.observe(el);
   wrap.append(el);
   if (nearBottom || mine) {
     requestAnimationFrame(() => {
@@ -8396,6 +8484,8 @@ function resetClientState() {
   clearTimeout(readReconcileTimer);
   readReconcileTimer = 0;
   clearReply();
+  channelViewedSent.clear();
+  channelViewQueue.clear();
   state.activeId = null;
   state.wsRetry = 0;
 }
@@ -8637,6 +8727,11 @@ function connectWs({ force = false } = {}) {
         }));
         updateMessageReactionsDOM(chatId, msgId);
       }
+      return;
+    }
+
+    if (msg.type === 'views') {
+      updateMessageViewsDOM(Number(msg.chatId), msg.views);
       return;
     }
 
