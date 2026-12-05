@@ -3799,7 +3799,7 @@ html[data-theme="simple"]{
 html,body{-webkit-touch-callout:none;overscroll-behavior:none}
 body{-webkit-user-select:none;user-select:none;touch-action:manipulation}
 input,textarea,select,[contenteditable="true"]{-webkit-user-select:text;user-select:text}
-.msg,.msg *{-webkit-user-select:text;user-select:text}
+.msg,.msg *{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 img,a{-webkit-user-drag:none}
 
 /* ------------------------------------------------ эмодзи как в Twitter */
