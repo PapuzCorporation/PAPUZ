@@ -1,6 +1,6 @@
 /* PAPUZ — клиент */
-import * as K from './crypto.js?v=235';
-import * as M from './media.js?v=235';
+import * as K from './crypto.js?v=236';
+import * as M from './media.js?v=236';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -34,7 +34,7 @@ const state = {
 
 /* --------------------------------------------------------- быстрый старт */
 
-const ASSET_V = '235';
+const ASSET_V = '236';
 const BOOT_CACHE_KEY = 'papuz-boot-v1';
 const LAST_CHAT_KEY = 'papuz-last-chat-v1';
 
@@ -452,6 +452,12 @@ function syncSnowLoop() {
     if (snowCtx && snowW && snowH) {
       snowCtx.clearRect(0, 0, snowW, snowH);
     }
+    if (snowCanvas && (snowCanvas.width || snowCanvas.height)) {
+      snowW = 0;
+      snowH = 0;
+      snowCanvas.width = 0;
+      snowCanvas.height = 0;
+    }
     return;
   }
   ensureSnow();
@@ -627,7 +633,11 @@ document.addEventListener('keydown', (e) => {
 
 document.addEventListener('visibilitychange', () => {
   syncSnowLoop();
-  if (document.hidden) return;
+  if (document.hidden) {
+    pauseFeedVideos();
+    return;
+  }
+  resumeVisibleCircles();
   
   loadAnnounce();
   if (state.me) scheduleNotifyNudge();
@@ -764,13 +774,16 @@ function ensureWallDefs() {
 async function renderWallBitmap(pattern, stroke, strokeWidth) {
   const ready = await ensureWallDefs();
   if (!ready || !wallGroups.has(pattern)) return null;
-  const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+  const dpr = window.innerWidth <= 860 ? 1 : Math.min(window.devicePixelRatio || 1, 1.5);
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" width="520" height="520" viewBox="0 0 520 520">` +
     `<defs>${wallIconsXml}</defs>` +
     `<g fill="none" stroke="${stroke}" stroke-width="${strokeWidth}" stroke-linecap="round" stroke-linejoin="round">${wallGroups.get(pattern)}</g>` +
     `</svg>`;
   const svgUrl = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+  const tc = document.createElement('canvas');
+  const bc = document.createElement('canvas');
+  const down = document.createElement('canvas');
   try {
     const img = await new Promise((resolve, reject) => {
       const im = new Image();
@@ -779,40 +792,42 @@ async function renderWallBitmap(pattern, stroke, strokeWidth) {
       im.src = svgUrl;
     });
     const sz = Math.round(520 * dpr);
-    const tc = document.createElement('canvas');
     tc.width = sz;
     tc.height = sz;
     const tctx = tc.getContext('2d');
     if (tctx) tctx.drawImage(img, 0, 0, sz, sz);
 
-    const bsz = 130;
-    const wrap = document.createElement('canvas');
-    wrap.width = bsz * 3;
-    wrap.height = bsz * 3;
-    const wctx = wrap.getContext('2d');
-    if (wctx) {
-      for (let gy = 0; gy < 3; gy++) {
-        for (let gx = 0; gx < 3; gx++) {
-          wctx.drawImage(img, gx * bsz, gy * bsz, bsz, bsz);
-        }
+    let blurBlob = null;
+    if ((document.documentElement.dataset.glass || 'clone') === 'clone') {
+      const bsz = 130;
+      const dsz = 34;
+      down.width = dsz;
+      down.height = dsz;
+      const dctx = down.getContext('2d');
+      if (dctx) {
+        dctx.imageSmoothingEnabled = true;
+        dctx.drawImage(tc, 0, 0, dsz, dsz);
       }
-    }
-    const bc = document.createElement('canvas');
-    bc.width = bsz;
-    bc.height = bsz;
-    const bctx = bc.getContext('2d');
-    if (bctx) {
-      if ('filter' in bctx) bctx.filter = 'blur(5px)';
-      bctx.drawImage(wrap, -bsz, -bsz);
+      bc.width = bsz;
+      bc.height = bsz;
+      const bctx = bc.getContext('2d');
+      if (bctx) {
+        bctx.imageSmoothingEnabled = true;
+        bctx.drawImage(down, 0, 0, bsz, bsz);
+      }
+      blurBlob = await canvasToBlob(bc);
     }
 
-    const [tileBlob, blurBlob] = await Promise.all([canvasToBlob(tc), canvasToBlob(bc)]);
+    const tileBlob = await canvasToBlob(tc);
     if (!tileBlob) return null;
     return {
       tileUrl: URL.createObjectURL(tileBlob),
       blurUrl: blurBlob ? URL.createObjectURL(blurBlob) : '',
     };
   } finally {
+    tc.width = tc.height = 0;
+    bc.width = bc.height = 0;
+    down.width = down.height = 0;
     URL.revokeObjectURL(svgUrl);
   }
 }
@@ -820,7 +835,7 @@ async function renderWallBitmap(pattern, stroke, strokeWidth) {
 function setWallCacheEntry(key, entry) {
   if (wallTileCache.has(key)) wallTileCache.delete(key);
   wallTileCache.set(key, entry);
-  while (wallTileCache.size > 8) {
+  while (wallTileCache.size > 3) {
     const oldestKey = wallTileCache.keys().next().value;
     if (oldestKey === activeWallKey) break;
     const old = wallTileCache.get(oldestKey);
@@ -2228,13 +2243,102 @@ function setPeerSheetStatus(peer) {
 
 /* --------------------------------------------------------- медиа в чате */
 
+const MEDIA_CACHE_MAX_ITEMS = 24;
+const MEDIA_CACHE_MAX_BYTES = 32 * 1024 * 1024;
+let activeLightboxMediaId = 0;
+
 const lazyIO = new IntersectionObserver((entries) => {
   for (const en of entries) {
     if (!en.isIntersecting) continue;
     lazyIO.unobserve(en.target);
     en.target.__load?.();
   }
-}, { root: null, rootMargin: '500px 0px' });
+}, { root: null, rootMargin: '200px 0px' });
+
+const mediaVisIO = new IntersectionObserver((entries) => {
+  for (const en of entries) {
+    const el = en.target;
+    const v = el.__video;
+    if (!v) continue;
+    if (!en.isIntersecting) {
+      if (player.circle?.v !== v && document.fullscreenElement !== el && !v.paused) {
+        try { v.pause(); } catch {}
+      }
+    } else if (el.classList.contains('media-circle') && el.dataset.ready === '1' && !document.hidden && state.activeId && !$('#chat-body')?.hidden && !player.circle) {
+      if (v.paused) v.play().catch(() => {});
+    }
+  }
+}, { root: $('#messages'), threshold: 0.02 });
+
+function touchMediaCache(id) {
+  if (!state.blobs.has(id)) return;
+  const url = state.blobs.get(id);
+  state.blobs.delete(id);
+  state.blobs.set(id, url);
+  if (state.rawBlobs.has(id)) {
+    const rb = state.rawBlobs.get(id);
+    state.rawBlobs.delete(id);
+    state.rawBlobs.set(id, rb);
+  }
+}
+
+function evictMediaCache() {
+  if (state.blobs.size <= MEDIA_CACHE_MAX_ITEMS) {
+    let bytes = 0;
+    for (const b of state.rawBlobs.values()) bytes += b?.size || 0;
+    if (bytes <= MEDIA_CACHE_MAX_BYTES) return;
+  }
+  const activeUrls = new Set();
+  const listEl = $('#messages');
+  if (listEl && !$('#chat-body')?.hidden) {
+    for (const node of listEl.querySelectorAll('[data-blob-url]')) {
+      if (node.dataset.blobUrl) activeUrls.add(node.dataset.blobUrl);
+    }
+  }
+  let totalBytes = 0;
+  for (const b of state.rawBlobs.values()) totalBytes += b?.size || 0;
+
+  for (const [id, url] of [...state.blobs.entries()]) {
+    if (state.blobs.size <= MEDIA_CACHE_MAX_ITEMS && totalBytes <= MEDIA_CACHE_MAX_BYTES) break;
+    if (id === player.item?.media?.id || id === player.circle?.media?.id || id === activeLightboxMediaId) continue;
+    if (activeUrls.has(url)) continue;
+    const rb = state.rawBlobs.get(id);
+    if (rb) totalBytes -= rb.size || 0;
+    state.rawBlobs.delete(id);
+    state.blobs.delete(id);
+    try { URL.revokeObjectURL(url); } catch {}
+  }
+}
+
+function pauseFeedVideos({ release = false } = {}) {
+  const wrap = $('#messages');
+  if (!wrap) return;
+  for (const v of wrap.querySelectorAll('video')) {
+    if (player.circle?.v === v) continue;
+    if (document.fullscreenElement && document.fullscreenElement.contains(v)) continue;
+    try { v.pause(); } catch {}
+    if (release) {
+      try {
+        v.removeAttribute('src');
+        v.removeAttribute('poster');
+        v.load?.();
+      } catch {}
+    }
+  }
+}
+
+function resumeVisibleCircles() {
+  if (document.hidden || !state.activeId || $('#chat-body')?.hidden || player.circle) return;
+  const wrap = $('#messages');
+  if (!wrap) return;
+  const lr = wrap.getBoundingClientRect();
+  for (const box of wrap.querySelectorAll('.media-circle[data-ready="1"]')) {
+    const v = box.__video;
+    if (!v || !v.paused) continue;
+    const r = box.getBoundingClientRect();
+    if (r.bottom >= lr.top && r.top <= lr.bottom) v.play().catch(() => {});
+  }
+}
 
 async function mediaBlob(chatId, media) {
   const res = await fetch(`/api/media/${media.id}`, { credentials: 'same-origin' });
@@ -2251,11 +2355,17 @@ async function mediaBlob(chatId, media) {
 }
 
 async function mediaURL(chatId, media) {
-  if (state.blobs.has(media.id)) return state.blobs.get(media.id);
+  if (state.blobs.has(media.id)) {
+    touchMediaCache(media.id);
+    return state.blobs.get(media.id);
+  }
   const blob = await mediaBlob(chatId, media);
-  state.rawBlobs.set(media.id, blob);
+  if (media.kind === 'circle' || media.kind === 'voice' || /webm/i.test(media.mime || '')) {
+    state.rawBlobs.set(media.id, blob);
+  }
   const url = URL.createObjectURL(blob);
   state.blobs.set(media.id, url);
+  evictMediaCache();
   return url;
 }
 
@@ -2424,7 +2534,9 @@ function imageNode(chatId, media, onOpen, grid = false) {
   box.append(ph, img);
   box.__load = async () => {
     try {
-      img.src = await mediaURL(chatId, media);
+      const u = await mediaURL(chatId, media);
+      img.dataset.blobUrl = u;
+      img.src = u;
     } catch {
       ph.remove();
       box.classList.remove('has-ph');
@@ -2447,8 +2559,10 @@ function videoNode(chatId, media) {
 
   const v = document.createElement('video');
   v.playsInline = true;
-  v.preload = 'auto';
+  v.preload = 'metadata';
   v.setAttribute('playsinline', '');
+  box.__video = v;
+  mediaVisIO.observe(box);
 
   const big = document.createElement('button');
   big.type = 'button';
@@ -2485,7 +2599,7 @@ function videoNode(chatId, media) {
     if (posterDone || !v.videoWidth) return;
     posterDone = true;
     try {
-      const w = Math.min(720, v.videoWidth);
+      const w = Math.min(360, v.videoWidth);
       const h = Math.round((w * v.videoHeight) / v.videoWidth);
       const cv = document.createElement('canvas');
       cv.width = w;
@@ -2513,7 +2627,7 @@ function videoNode(chatId, media) {
   };
 
   const toggle = () => {
-    if (v.paused) v.play().catch(() => {});
+    if (v.paused) { v.preload = 'auto'; v.play().catch(() => {}); }
     else v.pause();
   };
 
@@ -2549,7 +2663,9 @@ function videoNode(chatId, media) {
 
   box.__load = async () => {
     try {
-      v.src = media.enc ? await mediaURL(chatId, media) : `/api/media/${media.id}`;
+      const u = media.enc ? await mediaURL(chatId, media) : `/api/media/${media.id}`;
+      if (media.enc) v.dataset.blobUrl = u;
+      v.src = u;
       v.load();
     } catch {
       box.replaceWith(mediaPlaceholder('Видео не открылось'));
@@ -2882,6 +2998,8 @@ function circleNode(chatId, media, msg) {
   v.loop = true;
   v.preload = 'metadata';
   v.setAttribute('playsinline', '');
+  box.__video = v;
+  mediaVisIO.observe(box);
 
   const ring = document.createElementNS(SVGNS, 'svg');
   ring.setAttribute('viewBox', '0 0 100 100');
@@ -2951,7 +3069,9 @@ function circleNode(chatId, media, msg) {
 
   box.__load = async () => {
     try {
-      await attachMedia(v, chatId, media, { autoplay: true });
+      await attachMedia(v, chatId, media, { autoplay: !document.hidden });
+      if (v.src?.startsWith('blob:')) v.dataset.blobUrl = v.src;
+      box.dataset.ready = '1';
     } catch {
       box.replaceWith(mediaPlaceholder('Кружок не открылся'));
     }
@@ -3173,6 +3293,7 @@ function mediaBlock(chatId, media, caption, msg) {
 }
 
 function openLightbox(chatId, media) {
+  activeLightboxMediaId = media?.id || 0;
   const box = $('#lightbox');
   const img = $('#lb-img');
   const video = $('#lb-video');
@@ -3183,6 +3304,7 @@ function openLightbox(chatId, media) {
   box.hidden = false;
   document.body.style.overflow = 'hidden';
   mediaURL(chatId, media).then((url) => {
+    if (activeLightboxMediaId !== (media?.id || 0)) return;
     if (media.kind === 'photo') {
       img.src = url;
       img.hidden = false;
@@ -3195,6 +3317,7 @@ function openLightbox(chatId, media) {
 }
 
 function closeLightbox() {
+  activeLightboxMediaId = 0;
   const box = $('#lightbox');
   box.hidden = true;
   $('#lb-img').removeAttribute('src');
@@ -3780,6 +3903,7 @@ async function renderMessages(chatId, { keepScroll = false, reveal = false } = {
     syncComposerHeight();
   }
 
+  if (!keepScroll) pauseFeedVideos({ release: true });
   wrap.replaceChildren(frag);
 
   if (keepScroll) {
@@ -5253,13 +5377,11 @@ function stickerButton(id, cls = 'sticker-item') {
   if (isRoundSticker(id)) img.classList.add('is-round');
   img.dataset.stickerThumb = id;
   img.decoding = 'async';
-  /* маленькие миниатюры уже внутри страницы: панель не ждёт сеть */
+  img.loading = 'lazy';
   img.src = stickerThumbSrc(id);
   stickerImgFallback(img, id);
   img.alt = '';
   img.draggable = false;
-  /* декодируем заранее, пока панель ещё скрыта */
-  img.decode?.().catch(() => {});
   b.append(img);
   return b;
 }
@@ -6343,31 +6465,18 @@ $('#sticker-files')?.addEventListener('change', async (e) => {
 /* набор маленький — прогреваем сразу, как только показали приложение;
    из кэша панель заполняется синхронно, сеть только обновляет список */
 function prefetchStickersSoon({ fetchNetwork = true } = {}) {
-  const thumbsReady = ensureStickerThumbs();
-  if (!fetchNetwork) {
-    ensureStickerTab();
-    if (!stickersReady) {
+  const run = () => {
+    ensureStickerThumbs();
+    if (!fetchNetwork) {
       const cached = stickerCacheRead();
       if (cached) stickerPacksApply(cached);
       ensureStickerTab();
-      if (window.PAPUZ_STICKER_THUMBS) {
-        renderStickerPane();
-      } else {
-        thumbsReady.then(() => {
-          if (!stickersReady) renderStickerPane();
-        });
-      }
+      return;
     }
-    return;
-  }
-  if (stickersReady || stickersFetched || stickersRequest) return;
-  if (window.PAPUZ_STICKER_THUMBS) {
-    loadStickerPanel();
-  } else {
-    thumbsReady.then(() => {
-      if (!stickersReady && !stickersFetched && !stickersRequest) loadStickerPanel();
-    });
-  }
+    if (!stickersFetched && !stickersRequest) loadStickerPanel();
+  };
+  if (window.requestIdleCallback) requestIdleCallback(run, { timeout: 1200 });
+  else setTimeout(run, 400);
 }
 
 /* не даём кнопке забрать фокус до click: иначе клавиатура начнёт
@@ -6958,12 +7067,20 @@ document.addEventListener('keydown', (e) => {
 });
 
 $('#btn-back').addEventListener('click', () => {
+  pauseFeedVideos({ release: false });
   $('.shell').classList.remove('chat-open');
   state.activeId = null;
   $('#chat-body').hidden = true;
   $('#chat-empty').hidden = false;
   scheduleRenderChats();
   requestAnimationFrame(replayChatsIntro);
+  setTimeout(() => {
+    if (!state.activeId && $('#chat-body').hidden) {
+      pauseFeedVideos({ release: true });
+      $('#messages')?.replaceChildren();
+      evictMediaCache();
+    }
+  }, 380);
 });
 
 /* --------------------------------------------------------------- поиск */
@@ -10256,7 +10373,13 @@ function paintEmoji(root) {
     return;
   }
   emojiMutating = true;
-  try { window.twemoji.parse(root, EMOJI_OPTS); } catch { /* не критично */ } finally { emojiMutating = false; }
+  try {
+    window.twemoji.parse(root, EMOJI_OPTS);
+  } catch {
+    /* не критично */
+  } finally {
+    queueMicrotask(() => { emojiMutating = false; });
+  }
 }
 
 function flushTwemojiBacklog() {
@@ -10645,8 +10768,8 @@ $('#msg-input').addEventListener('focus', cancelKbClose);
   if (!strip || !shift || !wall || !list || !body || !composer) return;
 
   const pills = [$('#btn-attach'), $('#composer .c-field'), $('#btn-send')].filter(Boolean);
-  const SCALE = 1 / 2.5;
-  const BLEED_CSS = 36;
+  const SCALE = 1 / 4;
+  const BLEED_CSS = 32;
   const BLEED_PX = Math.round(BLEED_CSS * SCALE);
 
   const canvas = document.createElement('canvas');
@@ -10655,6 +10778,8 @@ $('#msg-input').addEventListener('focus', cancelKbClose);
   const outCtx = canvas.getContext('2d');
   const srcCanvas = document.createElement('canvas');
   const srcCtx = srcCanvas.getContext('2d');
+  const downCanvas = document.createElement('canvas');
+  const downCtx = downCanvas.getContext('2d');
 
   let maskUrl = '';
   let layoutTimer = 0;
@@ -10818,19 +10943,33 @@ $('#msg-input').addEventListener('focus', cancelKbClose);
         srcCtx.fillRect(rx, ry, rw, rh);
         drew = true;
       }
-      if (b.img && b.img.complete && b.img.naturalWidth > 0) {
+      if (b.img && b.img.complete && b.img.naturalWidth > 0 && b.img.naturalWidth <= 256) {
         try {
           srcCtx.drawImage(b.img, rx, ry, rw, rh);
           drew = true;
         } catch {}
+      } else if (b.img) {
+        srcCtx.fillStyle = palette[b.kind] || palette.them;
+        srcCtx.fillRect(rx, ry, rw, rh);
+        drew = true;
       }
     }
 
     outCtx.clearRect(0, 0, sw, sh);
-    if (drew) {
-      if ('filter' in outCtx) outCtx.filter = 'blur(5px) saturate(1.45)';
+    if (drew && downCtx) {
+      const dw = Math.max(8, Math.round(sw * 0.45));
+      const dh = Math.max(4, Math.round(sh * 0.45));
+      if (downCanvas.width !== dw || downCanvas.height !== dh) {
+        downCanvas.width = dw;
+        downCanvas.height = dh;
+      }
+      downCtx.clearRect(0, 0, dw, dh);
+      downCtx.imageSmoothingEnabled = true;
+      downCtx.drawImage(srcCanvas, 0, BLEED_PX, sw, sh, 0, 0, dw, dh);
+      outCtx.imageSmoothingEnabled = true;
+      outCtx.drawImage(downCanvas, 0, 0, dw, dh, 0, 0, sw, sh);
+    } else if (drew) {
       outCtx.drawImage(srcCanvas, 0, -BLEED_PX);
-      if ('filter' in outCtx) outCtx.filter = 'none';
     }
     if (drew !== lastShiftOn) {
       shift.classList.toggle('on', drew);
@@ -10855,6 +10994,13 @@ $('#msg-input').addEventListener('focus', cancelKbClose);
       }
       stripW = 0;
       stripH = 0;
+      if (sw || sh) {
+        sw = 0;
+        sh = 0;
+        canvas.width = canvas.height = 0;
+        srcCanvas.width = srcCanvas.height = 0;
+        downCanvas.width = downCanvas.height = 0;
+      }
       return;
     }
 

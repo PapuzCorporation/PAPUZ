@@ -504,6 +504,7 @@ html:not([data-screen="app"]) .snow{display:none!important}
 .side-foot{display:flex;align-items:center;gap:8px;padding:10px 18px calc(10px + env(safe-area-inset-bottom));
   border-top:1px solid var(--line);color:var(--muted-2);font-size:11.5px;letter-spacing:.03em}
 .pulse-dot{width:6px;height:6px;border-radius:50%;background:var(--mint);box-shadow:var(--glow-mint);
+  will-change:opacity;transform:translateZ(0);contain:strict;
   animation:blink 3.4s ease-in-out infinite}
 .pulse-dot.off{background:var(--pulse-off);box-shadow:var(--pulse-off-glow)}
 @keyframes blink{0%,100%{opacity:.45}50%{opacity:1}}
@@ -2188,10 +2189,12 @@ body.rec-voice .composer{opacity:0;pointer-events:none}
   .app{padding:0;margin-top:var(--app-top,0)}
   .shell{grid-template-columns:minmax(0,1fr);border-radius:0;gap:0;border:0;width:100%;max-width:100%}
   .side{border-right:0;width:100%;max-width:100%;overflow-x:clip}
+  .shell.chat-open .pulse-dot{animation-play-state:paused}
   .chat{position:fixed;top:var(--app-top,0);left:0;right:0;height:100%;height:100dvh;height:-moz-available;height:var(--chat-h,var(--app-h,100dvh));
-    z-index:30;background:var(--chat-mobile-bg);content-visibility:auto;contain-intrinsic-size:auto 100dvh;
-    transform:translateX(100%);transition:transform .34s var(--ease)}
-  .shell.chat-open .chat{transform:none;content-visibility:visible}
+    z-index:30;background:var(--chat-mobile-bg);visibility:hidden;
+    transform:translate3d(100%,0,0);transition:transform .34s var(--ease),visibility 0s linear .34s}
+  .shell.chat-open .chat{transform:translate3d(0,0,0);visibility:visible;transition:transform .34s var(--ease),visibility 0s linear 0s}
+  .sticker-img{filter:none}
   .back{display:grid}
   .chat-empty{display:none}
   .messages{padding:14px 12px 6px}
