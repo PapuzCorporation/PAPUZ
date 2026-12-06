@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, interactive-widget=resizes-content">
 <meta name="theme-color" content="#05080a">
-<script src="/theme-init.js?v=239d"></script>
+<script src="/theme-init.js?v=273"></script>
 <title>PAPUZ</title>
 <meta name="description" content="Тихий мессенджер для своих">
 <meta name="robots" content="index, follow, max-image-preview:large">
@@ -34,9 +34,9 @@
 <meta name="twitter:title" content="PAPUZ">
 <meta name="twitter:description" content="Тихий мессенджер для своих">
 <meta name="twitter:image" content="https://papuz.ru/og-image.png">
-<link rel="stylesheet" href="/app.css?v=239d">
-<link rel="modulepreload" href="/crypto.js?v=239d">
-<link rel="modulepreload" href="/media.js?v=239d">
+<link rel="stylesheet" href="/app.css?v=273">
+<link rel="modulepreload" href="/crypto.js?v=260">
+<link rel="modulepreload" href="/media.js?v=260">
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -86,8 +86,9 @@
   <div class="grain"></div>
 </div>
 
-<!-- снег — режим поверх любой темы -->
+<!-- снег и гирлянда — новогодний режим поверх любой темы -->
 <div class="snow" aria-hidden="true"></div>
+<div class="ny-garland" aria-hidden="true"></div>
 
 <!-- ============================== загрузка ============================== -->
 <section id="boot" class="auth boot">
@@ -156,12 +157,17 @@
       <header class="side-head">
         <div class="wordmark">PAPUZ</div>
         <div class="side-actions">
-          <button class="icon-btn" id="btn-group" title="Все пользователи PAPUZ" aria-label="Все пользователи PAPUZ">
-            <svg viewBox="0 0 24 24" width="20" height="20"><circle cx="9" cy="9" r="3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M3.6 19c.7-2.6 2.7-4 5.4-4s4.7 1.4 5.4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M16 6.2c1.3.2 2.3 1.3 2.3 2.8s-1 2.6-2.3 2.8M17.4 15.4c1.7.5 2.8 1.7 3.2 3.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
-          </button>
-          <button class="icon-btn" id="btn-new" title="Новая группа или канал" aria-label="Новая группа или канал">
-            <svg viewBox="0 0 24 24" width="20" height="20"><path d="M11 5v12M5 11h12" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
-          </button>
+          <div class="side-tools">
+            <button class="icon-btn" id="btn-search" title="Поиск" aria-label="Поиск">
+              <svg viewBox="0 0 24 24" width="18" height="18"><circle cx="11" cy="11" r="6.2" fill="none" stroke="currentColor" stroke-width="1.65"/><path d="M16 16l4 4" stroke="currentColor" stroke-width="1.65" stroke-linecap="round"/></svg>
+            </button>
+            <button class="icon-btn" id="btn-group" title="Все пользователи PAPUZ" aria-label="Все пользователи PAPUZ">
+              <svg viewBox="0 0 24 24" width="18" height="18"><circle cx="9" cy="9" r="3" fill="none" stroke="currentColor" stroke-width="1.65"/><path d="M3.6 19c.7-2.6 2.7-4 5.4-4s4.7 1.4 5.4 4" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round"/><path d="M16 6.2c1.3.2 2.3 1.3 2.3 2.8s-1 2.6-2.3 2.8M17.4 15.4c1.7.5 2.8 1.7 3.2 3.6" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round"/></svg>
+            </button>
+            <button class="icon-btn" id="btn-new" title="Новая группа или канал" aria-label="Новая группа или канал">
+              <svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/></svg>
+            </button>
+          </div>
           <button class="avatar-btn" id="btn-me" title="Профиль" aria-label="Профиль">
             <span class="av av-sm" id="me-avatar"><span class="av-fallback">P</span></span>
             <span class="dot-online" id="me-online"></span>
@@ -169,10 +175,12 @@
         </div>
       </header>
 
-      <div class="search-wrap">
-        <svg class="search-ico" viewBox="0 0 24 24" width="16" height="16"><circle cx="11" cy="11" r="6.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M16 16l4 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
-        <input id="search" type="search" placeholder="Поиск людей" autocomplete="off" spellcheck="false">
-        <kbd class="search-kbd">⌘K</kbd>
+      <div class="search-slot" id="search-slot">
+        <div class="search-wrap">
+          <svg class="search-ico" viewBox="0 0 24 24" width="16" height="16"><circle cx="11" cy="11" r="6.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M16 16l4 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+          <input id="search" type="search" placeholder="Поиск людей" autocomplete="off" spellcheck="false">
+          <kbd class="search-kbd">⌘K</kbd>
+        </div>
       </div>
 
       <div class="results" id="results" hidden></div>
@@ -218,20 +226,24 @@
           <button class="icon-btn back" id="btn-back" aria-label="Назад">
             <svg viewBox="0 0 24 24" width="20" height="20"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </button>
-          <span class="av av-sm" id="peer-avatar"><span class="av-fallback">?</span></span>
-          <div class="chat-head-meta">
-            <div class="chat-head-name" id="peer-name">—</div>
-            <div class="chat-head-status" id="peer-status">не в сети</div>
+          <button class="chat-head-peer" id="btn-peer-area" type="button" aria-label="Профиль">
+            <span class="av av-sm" id="peer-avatar"><span class="av-fallback">?</span></span>
+            <div class="chat-head-meta">
+              <div class="chat-head-name" id="peer-name">—</div>
+              <div class="chat-head-status" id="peer-status">не в сети</div>
+            </div>
+          </button>
+          <div class="chat-tools">
+            <span class="lock" id="chat-lock" title="Сквозное шифрование">
+              <svg viewBox="0 0 24 24" width="15" height="15"><rect x="5" y="10.5" width="14" height="9" rx="2.4" fill="none" stroke="currentColor" stroke-width="1.65"/><path d="M8.6 10.5V8a3.4 3.4 0 0 1 6.8 0v2.5" fill="none" stroke="currentColor" stroke-width="1.65"/></svg>
+            </span>
+            <button class="icon-btn chat-more-btn" id="btn-chat-more" type="button" aria-label="Уведомления чата" aria-haspopup="true" aria-expanded="false">
+              <svg viewBox="0 0 24 24" width="18" height="18"><circle cx="12" cy="5.5" r="1.55" fill="currentColor"/><circle cx="12" cy="12" r="1.55" fill="currentColor"/><circle cx="12" cy="18.5" r="1.55" fill="currentColor"/></svg>
+            </button>
+            <button class="icon-btn" id="btn-peer" aria-label="Профиль собеседника">
+              <svg viewBox="0 0 24 24" width="18" height="18"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.55"/><circle cx="12" cy="10" r="2.4" fill="none" stroke="currentColor" stroke-width="1.55"/><path d="M7.5 18c1-2.2 2.6-3.2 4.5-3.2s3.5 1 4.5 3.2" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round"/></svg>
+            </button>
           </div>
-          <span class="lock" id="chat-lock" title="Сквозное шифрование">
-            <svg viewBox="0 0 24 24" width="15" height="15"><rect x="5" y="10.5" width="14" height="9" rx="2.4" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8.6 10.5V8a3.4 3.4 0 0 1 6.8 0v2.5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
-          </span>
-          <button class="icon-btn chat-more-btn" id="btn-chat-more" type="button" aria-label="Уведомления чата" aria-haspopup="true" aria-expanded="false">
-            <svg viewBox="0 0 24 24" width="20" height="20"><circle cx="12" cy="5.5" r="1.55" fill="currentColor"/><circle cx="12" cy="12" r="1.55" fill="currentColor"/><circle cx="12" cy="18.5" r="1.55" fill="currentColor"/></svg>
-          </button>
-          <button class="icon-btn" id="btn-peer" aria-label="Профиль собеседника">
-            <svg viewBox="0 0 24 24" width="20" height="20"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="12" cy="10" r="2.4" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M7.5 18c1-2.2 2.6-3.2 4.5-3.2s3.5 1 4.5 3.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
-          </button>
 
           <div class="chat-more" id="chat-more" hidden>
             <div id="chat-more-list">
@@ -423,7 +435,7 @@
         <div class="set-scroll">
 
           <button class="set-profile" type="button" data-open-view="profile">
-            <span class="av av-lg" id="pf-avatar"><span class="av-fallback">P</span></span>
+            <span class="set-pf-av"><span class="av av-lg" id="pf-avatar"><span class="av-fallback">P</span></span></span>
             <span class="set-profile-body">
               <span class="set-profile-name" id="pf-name">—</span>
               <span class="set-profile-nick" id="pf-nick">@—</span>
@@ -760,6 +772,22 @@
           </div>
 
           <div class="set-group theme-effects">
+            <button class="set-row" type="button" id="design-row" role="switch" aria-checked="false">
+              <span class="set-ico">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="3.5" y="4.5" width="17" height="15" rx="3"/>
+                  <path d="M3.5 9.5h17"/>
+                  <path d="M9.5 9.5v10"/>
+                </svg>
+              </span>
+              <span class="set-row-body">
+                <span class="set-row-title">Старый дизайн</span>
+              </span>
+              <span class="switch" id="design-switch" aria-hidden="true"><i></i></span>
+            </button>
+          </div>
+
+          <div class="set-group theme-effects">
             <button class="set-row" type="button" id="snow-row" role="switch" aria-checked="true">
               <span class="set-ico snow-ico">
                 <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -1088,6 +1116,8 @@
     </div>
     <div class="sp-menu" id="sp-menu" hidden>
       <button class="sp-menu-add" id="sp-add-stickers" type="button">Добавить стикеры</button>
+      <button class="sp-menu-copy" id="sp-copy" type="button">Скопировать ссылку</button>
+      <button class="sp-menu-report" id="sp-report-open" type="button">Пожаловаться</button>
       <button class="sp-menu-del" id="sp-delete" type="button">Удалить набор</button>
     </div>
     <div class="sp-grid" id="sp-grid"></div>
@@ -1099,6 +1129,15 @@
       <div class="sp-confirm-row">
         <button class="sp-cancel" id="sp-confirm-cancel" type="button">Отмена</button>
         <button class="sp-confirm-del" id="sp-confirm-ok" type="button">Удалить</button>
+      </div>
+    </div>
+    <div class="sp-report" id="sp-report" hidden>
+      <p class="sp-report-title">Пожаловаться на набор</p>
+      <textarea class="sp-report-text" id="sp-report-text" maxlength="500" rows="3"
+                placeholder="Что не так с набором?"></textarea>
+      <div class="sp-confirm-row">
+        <button class="sp-cancel" id="sp-report-cancel" type="button">Отмена</button>
+        <button class="sp-confirm-del" id="sp-report-send" type="button">Отправить</button>
       </div>
     </div>
   </div>
@@ -1157,7 +1196,7 @@
 </div>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
-<script src="/app.js?v=239d" type="module"></script>
-<script src="/twemoji.min.js?v=239d" defer></script>
+<script src="/app.js?v=273" type="module"></script>
+<script src="/twemoji.min.js?v=273" defer></script>
 </body>
 </html>

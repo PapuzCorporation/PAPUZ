@@ -53,5 +53,12 @@
     var wt = localStorage.getItem('papuz-wall-tone') || 'theme';
     if (tones.indexOf(wt) < 0) wt = 'theme';
     document.documentElement.dataset.wallTone = wt;
+
+    if (localStorage.getItem('papuz-design') === 'legacy') {
+      document.documentElement.dataset.design = 'legacy';
+    }
+    if (localStorage.getItem('papuz-ny') !== '0') {
+      document.documentElement.dataset.ny = 'on';
+    }
   } catch (e) { /* приватный режим */ }
 })();
