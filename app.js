@@ -1,6 +1,6 @@
 /* PAPUZ — клиент */
-import * as K from './crypto.js?v=234';
-import * as M from './media.js?v=234';
+import * as K from './crypto.js?v=235';
+import * as M from './media.js?v=235';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -34,7 +34,7 @@ const state = {
 
 /* --------------------------------------------------------- быстрый старт */
 
-const ASSET_V = '234';
+const ASSET_V = '235';
 const BOOT_CACHE_KEY = 'papuz-boot-v1';
 const LAST_CHAT_KEY = 'papuz-last-chat-v1';
 
@@ -922,6 +922,7 @@ function currentAppearancePrefs() {
     wallpaper: wallPattern === 'none' || WALLPAPERS.includes(wallPattern) ? wallPattern : 'cosmos',
     wallTone: WALL_TONES.includes(wallTone) ? wallTone : 'theme',
     snow: snowPref ? 'on' : 'off',
+    recentReacts: recentReacts.slice(),
   };
 }
 
@@ -943,7 +944,7 @@ function saveAccountPrefsSoon() {
 
 function applyAccountPrefs(prefs, { syncIfEmpty = false } = {}) {
   if (!prefs || typeof prefs !== 'object') return;
-  const hasAny = Boolean(prefs.theme || prefs.wallpaper || prefs.wallTone || prefs.snow);
+  const hasAny = Boolean(prefs.theme || prefs.wallpaper || prefs.wallTone || prefs.snow || (Array.isArray(prefs.recentReacts) && prefs.recentReacts.length));
   if (!hasAny) {
     if (syncIfEmpty && state.me) saveAccountPrefsNow();
     return;
@@ -964,6 +965,9 @@ function applyAccountPrefs(prefs, { syncIfEmpty = false } = {}) {
     snowPref = prefs.snow !== 'off';
     try { localStorage.setItem(SNOW_PREF_KEY, snowPref ? 'on' : 'off'); } catch { /* приватный режим */ }
     applySnow();
+  }
+  if (Array.isArray(prefs.recentReacts)) {
+    setRecentReacts(prefs.recentReacts, { persist: true, sync: false });
   }
 }
 
@@ -3415,6 +3419,56 @@ const REACTIONS = [
   '😈','😴','😭','🤓','👻','👨‍💻','👀','🎃','🙈',
 ];
 
+const RECENT_REACTS_KEY = 'papuz:recent-reacts';
+const REACTION_SET = new Set(REACTIONS);
+let ctxReactsDirty = true;
+
+function normalizeRecentReacts(raw) {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const item of raw) {
+    if (typeof item !== 'string' || !REACTION_SET.has(item) || seen.has(item)) continue;
+    seen.add(item);
+    out.push(item);
+  }
+  return out;
+}
+
+function readRecentReacts() {
+  try {
+    const raw = localStorage.getItem(RECENT_REACTS_KEY);
+    return raw ? normalizeRecentReacts(JSON.parse(raw)) : [];
+  } catch {
+    return [];
+  }
+}
+
+let recentReacts = readRecentReacts();
+
+function setRecentReacts(raw, { persist = true, sync = false } = {}) {
+  const next = normalizeRecentReacts(raw);
+  if (next.length === recentReacts.length && next.every((e, i) => e === recentReacts[i])) return;
+  recentReacts = next;
+  ctxReactsDirty = true;
+  if (persist) {
+    try { localStorage.setItem(RECENT_REACTS_KEY, JSON.stringify(recentReacts)); } catch { /* приватный режим */ }
+  }
+  if (sync && state.me) saveAccountPrefsSoon();
+}
+
+function bumpRecentReaction(emoji) {
+  if (!REACTION_SET.has(emoji)) return;
+  const next = [emoji, ...recentReacts.filter((e) => e !== emoji)];
+  setRecentReacts(next, { persist: true, sync: true });
+}
+
+function orderedReactions() {
+  if (!recentReacts.length) return REACTIONS;
+  const recentSet = new Set(recentReacts);
+  return [...recentReacts, ...REACTIONS.filter((e) => !recentSet.has(e))];
+}
+
 function reactionNodes(chatId, m) {
   const list = Array.isArray(m?.reactions) ? m.reactions : [];
   if (!list.length) return null;
@@ -3545,6 +3599,9 @@ async function toggleReaction(chatId, msgId, emoji) {
     if (m && Array.isArray(res.reactions)) {
       m.reactions = res.reactions;
       updateMessageReactionsDOM(chatId, msgId);
+      if (res.reactions.some((r) => r && r.emoji === emoji && r.me)) {
+        bumpRecentReaction(emoji);
+      }
     }
   } catch (err) {
     toast(err.message || 'Не удалось поставить реакцию');
@@ -4209,10 +4266,8 @@ input.addEventListener('keydown', (e) => {
   ctxDel?.querySelector('.ctx-ico')?.append(icon('trash'));
 
   let ctxTarget = null;
-  let ctxBuilt = false;
-
   function buildCtxReactions() {
-    if (ctxBuilt || !ctxStrip || !ctxGrid) return;
+    if (!ctxReactsDirty || !ctxStrip || !ctxGrid) return;
     const makeBtn = (emo) => {
       const b = document.createElement('button');
       b.type = 'button';
@@ -4222,9 +4277,12 @@ input.addEventListener('keydown', (e) => {
       paintEmoji(b);
       return b;
     };
-    for (const emo of REACTIONS.slice(0, 7)) ctxStrip.append(makeBtn(emo));
-    for (const emo of REACTIONS) ctxGrid.append(makeBtn(emo));
-    ctxBuilt = true;
+    const list = orderedReactions();
+    ctxStrip.textContent = '';
+    ctxGrid.textContent = '';
+    for (const emo of list.slice(0, 7)) ctxStrip.append(makeBtn(emo));
+    for (const emo of list) ctxGrid.append(makeBtn(emo));
+    ctxReactsDirty = false;
   }
 
   function closeMsgCtx() {
