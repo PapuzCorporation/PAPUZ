@@ -1,6 +1,6 @@
 /* PAPUZ — клиент */
-import * as K from './crypto.js?v=236';
-import * as M from './media.js?v=236';
+import * as K from './crypto.js?v=237';
+import * as M from './media.js?v=237';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -34,7 +34,7 @@ const state = {
 
 /* --------------------------------------------------------- быстрый старт */
 
-const ASSET_V = '236';
+const ASSET_V = '237';
 const BOOT_CACHE_KEY = 'papuz-boot-v1';
 const LAST_CHAT_KEY = 'papuz-last-chat-v1';
 
@@ -10768,7 +10768,7 @@ $('#msg-input').addEventListener('focus', cancelKbClose);
   if (!strip || !shift || !wall || !list || !body || !composer) return;
 
   const pills = [$('#btn-attach'), $('#composer .c-field'), $('#btn-send')].filter(Boolean);
-  const SCALE = 1 / 4;
+  const SCALE = 1 / 3;
   const BLEED_CSS = 32;
   const BLEED_PX = Math.round(BLEED_CSS * SCALE);
 
@@ -10943,15 +10943,11 @@ $('#msg-input').addEventListener('focus', cancelKbClose);
         srcCtx.fillRect(rx, ry, rw, rh);
         drew = true;
       }
-      if (b.img && b.img.complete && b.img.naturalWidth > 0 && b.img.naturalWidth <= 256) {
+      if (b.img && b.img.complete && b.img.naturalWidth > 0) {
         try {
           srcCtx.drawImage(b.img, rx, ry, rw, rh);
           drew = true;
         } catch {}
-      } else if (b.img) {
-        srcCtx.fillStyle = palette[b.kind] || palette.them;
-        srcCtx.fillRect(rx, ry, rw, rh);
-        drew = true;
       }
     }
 
