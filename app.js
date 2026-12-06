@@ -1,6 +1,6 @@
 /* PAPUZ — клиент */
-import * as K from './crypto.js?v=237';
-import * as M from './media.js?v=237';
+import * as K from './crypto.js?v=238';
+import * as M from './media.js?v=238';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -34,7 +34,7 @@ const state = {
 
 /* --------------------------------------------------------- быстрый старт */
 
-const ASSET_V = '237';
+const ASSET_V = '238';
 const BOOT_CACHE_KEY = 'papuz-boot-v1';
 const LAST_CHAT_KEY = 'papuz-last-chat-v1';
 
@@ -774,16 +774,13 @@ function ensureWallDefs() {
 async function renderWallBitmap(pattern, stroke, strokeWidth) {
   const ready = await ensureWallDefs();
   if (!ready || !wallGroups.has(pattern)) return null;
-  const dpr = window.innerWidth <= 860 ? 1 : Math.min(window.devicePixelRatio || 1, 1.5);
+  const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" width="520" height="520" viewBox="0 0 520 520">` +
     `<defs>${wallIconsXml}</defs>` +
     `<g fill="none" stroke="${stroke}" stroke-width="${strokeWidth}" stroke-linecap="round" stroke-linejoin="round">${wallGroups.get(pattern)}</g>` +
     `</svg>`;
   const svgUrl = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
-  const tc = document.createElement('canvas');
-  const bc = document.createElement('canvas');
-  const down = document.createElement('canvas');
   try {
     const img = await new Promise((resolve, reject) => {
       const im = new Image();
@@ -792,42 +789,40 @@ async function renderWallBitmap(pattern, stroke, strokeWidth) {
       im.src = svgUrl;
     });
     const sz = Math.round(520 * dpr);
+    const tc = document.createElement('canvas');
     tc.width = sz;
     tc.height = sz;
     const tctx = tc.getContext('2d');
     if (tctx) tctx.drawImage(img, 0, 0, sz, sz);
 
-    let blurBlob = null;
-    if ((document.documentElement.dataset.glass || 'clone') === 'clone') {
-      const bsz = 130;
-      const dsz = 34;
-      down.width = dsz;
-      down.height = dsz;
-      const dctx = down.getContext('2d');
-      if (dctx) {
-        dctx.imageSmoothingEnabled = true;
-        dctx.drawImage(tc, 0, 0, dsz, dsz);
+    const bsz = 130;
+    const wrap = document.createElement('canvas');
+    wrap.width = bsz * 3;
+    wrap.height = bsz * 3;
+    const wctx = wrap.getContext('2d');
+    if (wctx) {
+      for (let gy = 0; gy < 3; gy++) {
+        for (let gx = 0; gx < 3; gx++) {
+          wctx.drawImage(img, gx * bsz, gy * bsz, bsz, bsz);
+        }
       }
-      bc.width = bsz;
-      bc.height = bsz;
-      const bctx = bc.getContext('2d');
-      if (bctx) {
-        bctx.imageSmoothingEnabled = true;
-        bctx.drawImage(down, 0, 0, bsz, bsz);
-      }
-      blurBlob = await canvasToBlob(bc);
+    }
+    const bc = document.createElement('canvas');
+    bc.width = bsz;
+    bc.height = bsz;
+    const bctx = bc.getContext('2d');
+    if (bctx) {
+      if ('filter' in bctx) bctx.filter = 'blur(5px)';
+      bctx.drawImage(wrap, -bsz, -bsz);
     }
 
-    const tileBlob = await canvasToBlob(tc);
+    const [tileBlob, blurBlob] = await Promise.all([canvasToBlob(tc), canvasToBlob(bc)]);
     if (!tileBlob) return null;
     return {
       tileUrl: URL.createObjectURL(tileBlob),
       blurUrl: blurBlob ? URL.createObjectURL(blurBlob) : '',
     };
   } finally {
-    tc.width = tc.height = 0;
-    bc.width = bc.height = 0;
-    down.width = down.height = 0;
     URL.revokeObjectURL(svgUrl);
   }
 }
@@ -835,7 +830,7 @@ async function renderWallBitmap(pattern, stroke, strokeWidth) {
 function setWallCacheEntry(key, entry) {
   if (wallTileCache.has(key)) wallTileCache.delete(key);
   wallTileCache.set(key, entry);
-  while (wallTileCache.size > 3) {
+  while (wallTileCache.size > 8) {
     const oldestKey = wallTileCache.keys().next().value;
     if (oldestKey === activeWallKey) break;
     const old = wallTileCache.get(oldestKey);
@@ -10768,8 +10763,8 @@ $('#msg-input').addEventListener('focus', cancelKbClose);
   if (!strip || !shift || !wall || !list || !body || !composer) return;
 
   const pills = [$('#btn-attach'), $('#composer .c-field'), $('#btn-send')].filter(Boolean);
-  const SCALE = 1 / 3;
-  const BLEED_CSS = 32;
+  const SCALE = 1 / 2.5;
+  const BLEED_CSS = 36;
   const BLEED_PX = Math.round(BLEED_CSS * SCALE);
 
   const canvas = document.createElement('canvas');
@@ -10778,8 +10773,6 @@ $('#msg-input').addEventListener('focus', cancelKbClose);
   const outCtx = canvas.getContext('2d');
   const srcCanvas = document.createElement('canvas');
   const srcCtx = srcCanvas.getContext('2d');
-  const downCanvas = document.createElement('canvas');
-  const downCtx = downCanvas.getContext('2d');
 
   let maskUrl = '';
   let layoutTimer = 0;
@@ -10952,20 +10945,10 @@ $('#msg-input').addEventListener('focus', cancelKbClose);
     }
 
     outCtx.clearRect(0, 0, sw, sh);
-    if (drew && downCtx) {
-      const dw = Math.max(8, Math.round(sw * 0.45));
-      const dh = Math.max(4, Math.round(sh * 0.45));
-      if (downCanvas.width !== dw || downCanvas.height !== dh) {
-        downCanvas.width = dw;
-        downCanvas.height = dh;
-      }
-      downCtx.clearRect(0, 0, dw, dh);
-      downCtx.imageSmoothingEnabled = true;
-      downCtx.drawImage(srcCanvas, 0, BLEED_PX, sw, sh, 0, 0, dw, dh);
-      outCtx.imageSmoothingEnabled = true;
-      outCtx.drawImage(downCanvas, 0, 0, dw, dh, 0, 0, sw, sh);
-    } else if (drew) {
+    if (drew) {
+      if ('filter' in outCtx) outCtx.filter = 'blur(5px) saturate(1.45)';
       outCtx.drawImage(srcCanvas, 0, -BLEED_PX);
+      if ('filter' in outCtx) outCtx.filter = 'none';
     }
     if (drew !== lastShiftOn) {
       shift.classList.toggle('on', drew);
@@ -10990,13 +10973,6 @@ $('#msg-input').addEventListener('focus', cancelKbClose);
       }
       stripW = 0;
       stripH = 0;
-      if (sw || sh) {
-        sw = 0;
-        sh = 0;
-        canvas.width = canvas.height = 0;
-        srcCanvas.width = srcCanvas.height = 0;
-        downCanvas.width = downCanvas.height = 0;
-      }
       return;
     }
 
