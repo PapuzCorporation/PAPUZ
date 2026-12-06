@@ -1,6 +1,6 @@
 /* PAPUZ — клиент */
-import * as K from './crypto.js?v=238';
-import * as M from './media.js?v=238';
+import * as K from './crypto.js?v=239d';
+import * as M from './media.js?v=239d';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -34,7 +34,7 @@ const state = {
 
 /* --------------------------------------------------------- быстрый старт */
 
-const ASSET_V = '238';
+const ASSET_V = '239';
 const BOOT_CACHE_KEY = 'papuz-boot-v1';
 const LAST_CHAT_KEY = 'papuz-last-chat-v1';
 
@@ -156,7 +156,10 @@ function relTime(ts) {
   return new Date(ts).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' });
 }
 function avatarEl(node, user, sizeClass = 'av-sm') {
-  node.innerHTML = '';
+  const ch = (user?.displayName || user?.username || '?').trim()[0] || '?';
+  const key = `u|${sizeClass}|${user?.avatar || ''}|${user?.avatar ? '' : ch}`;
+  if (node.dataset.avKey === key && node.firstChild) return;
+  node.dataset.avKey = key;
   node.className = `av ${sizeClass}`;
   if (user?.avatar) {
     const img = document.createElement('img');
@@ -164,12 +167,12 @@ function avatarEl(node, user, sizeClass = 'av-sm') {
     img.alt = '';
     img.loading = 'lazy';
     img.decoding = 'async';
-    node.append(img);
+    node.replaceChildren(img);
   } else {
     const span = document.createElement('span');
     span.className = 'av-fallback';
-    span.textContent = (user?.displayName || user?.username || '?').trim()[0] || '?';
-    node.append(span);
+    span.textContent = ch;
+    node.replaceChildren(span);
   }
 }
 function plural(n, one, few, many) {
@@ -185,7 +188,10 @@ function initials(name) {
 }
 
 function groupAvatar(node, chat, sizeClass = 'av-md') {
-  node.innerHTML = '';
+  const init = initials(chat?.title);
+  const key = `g|${sizeClass}|${chat?.avatar || ''}|${chat?.avatar ? '' : init}`;
+  if (node.dataset.avKey === key && node.firstChild) return;
+  node.dataset.avKey = key;
   node.className = `av grp ${sizeClass}`;
   if (chat?.avatar) {
     const img = document.createElement('img');
@@ -193,12 +199,12 @@ function groupAvatar(node, chat, sizeClass = 'av-md') {
     img.alt = '';
     img.loading = 'lazy';
     img.decoding = 'async';
-    node.append(img);
+    node.replaceChildren(img);
   } else {
     const span = document.createElement('span');
     span.className = 'av-fallback';
-    span.textContent = initials(chat?.title);
-    node.append(span);
+    span.textContent = init;
+    node.replaceChildren(span);
   }
 }
 
@@ -266,7 +272,7 @@ function applyProfile(u) {
   const active = state.chats.find((c) => c.id === state.activeId);
   if (active?.type === 'dm' && active.peer?.id === u.id) {
     avatarEl($('#peer-avatar'), active.peer, 'av-sm');
-    $('#peer-name').textContent = active.peer.displayName || active.peer.username;
+    setEmojiText($('#peer-name'), active.peer.displayName || active.peer.username);
   }
   const sheetPeer = state.peerSheetId ? state.peers.get(state.peerSheetId) : null;
   if (sheetPeer?.id === u.id) paintPeerSheet(sheetPeer);
@@ -318,6 +324,7 @@ let snowCtx = null;
 let snowFlakes = [];
 let snowLightMode = false;
 let snowRaf = 0;
+let snowTimer = 0;
 let snowLastTs = 0;
 let snowW = 0;
 let snowH = 0;
@@ -327,12 +334,15 @@ const SNOW_ALPHAS = [0.28, 0.48, 0.68];
 function syncSnowSize(force = false) {
   if (!snowCanvas) return;
   const w = Math.max(1, Math.round(window.innerWidth || document.documentElement.clientWidth || 360));
-  const h = Math.max(1, Math.round(window.innerHeight || document.documentElement.clientHeight || 640));
+  const winH = Math.max(1, Math.round(window.innerHeight || document.documentElement.clientHeight || 640));
+  const h = Math.max(winH, Math.round(fullViewportH || 0));
+  if (!force && w === snowW && h < snowH && (kbVisible || stickerAnim || stickerRevealH || kbClosing)) return;
   if (!force && w === snowW && h === snowH && snowCanvas.width === w && snowCanvas.height === h) return;
   snowW = w;
   snowH = h;
   snowCanvas.width = w;
   snowCanvas.height = h;
+  snowCanvas.style.height = h + 'px';
 }
 
 function ensureSnow() {
@@ -346,6 +356,7 @@ function ensureSnow() {
   snowCanvas.addEventListener('contextlost', (e) => {
     e.preventDefault();
     if (snowRaf) { cancelAnimationFrame(snowRaf); snowRaf = 0; }
+    if (snowTimer) { clearTimeout(snowTimer); snowTimer = 0; }
   });
   snowCanvas.addEventListener('contextrestored', () => {
     snowCtx = snowCanvas.getContext('2d');
@@ -390,22 +401,29 @@ function ensureSnow() {
 }
 
 function isSnowActive() {
-  return Boolean(
-    SNOW_ENABLED && snowPref &&
-    document.documentElement.dataset.screen === 'app' &&
-    !document.hidden &&
-    !(snowReducedMQ && snowReducedMQ.matches)
-  );
+  if (!SNOW_ENABLED || !snowPref) return false;
+  if (document.documentElement.dataset.screen !== 'app' || document.hidden) return false;
+  if (snowReducedMQ && snowReducedMQ.matches) return false;
+  if (callActive) return false;
+  const lb = $('#lightbox');
+  if (lb && !lb.hidden) return false;
+  const crop = $('#sticker-crop');
+  if (crop && !crop.hidden) return false;
+  return true;
+}
+
+function queueSnowStep() {
+  if (snowTimer || snowRaf) return;
+  snowTimer = setTimeout(() => {
+    snowTimer = 0;
+    if (!snowRaf && isSnowActive()) snowRaf = requestAnimationFrame(stepSnow);
+  }, 28);
 }
 
 function stepSnow(ts) {
   snowRaf = 0;
   if (!isSnowActive() || !snowCtx || !snowCanvas) return;
-  if (snowLastTs && ts - snowLastTs < 31) {
-    snowRaf = requestAnimationFrame(stepSnow);
-    return;
-  }
-  const dt = snowLastTs ? Math.min(0.08, Math.max(0.001, (ts - snowLastTs) / 1000)) : 0.032;
+  const dt = snowLastTs ? Math.min(0.08, Math.max(0.001, (ts - snowLastTs) / 1000)) : 0.033;
   snowLastTs = ts;
   const tSec = ts * 0.001;
   const ctx = snowCtx;
@@ -437,17 +455,15 @@ function stepSnow(ts) {
     ctx.fill();
   }
   ctx.globalAlpha = 1;
-  snowRaf = requestAnimationFrame(stepSnow);
+  queueSnowStep();
 }
 
 function syncSnowLoop() {
   const th = document.documentElement.dataset.theme;
   snowLightMode = th === 'light' || th === 'sakura';
   if (!isSnowActive()) {
-    if (snowRaf) {
-      cancelAnimationFrame(snowRaf);
-      snowRaf = 0;
-    }
+    if (snowRaf) { cancelAnimationFrame(snowRaf); snowRaf = 0; }
+    if (snowTimer) { clearTimeout(snowTimer); snowTimer = 0; }
     snowLastTs = 0;
     if (snowCtx && snowW && snowH) {
       snowCtx.clearRect(0, 0, snowW, snowH);
@@ -463,7 +479,7 @@ function syncSnowLoop() {
   ensureSnow();
   syncSnowSize();
   if (!snowCtx && snowCanvas) snowCtx = snowCanvas.getContext('2d');
-  if (!snowRaf) {
+  if (!snowRaf && !snowTimer) {
     snowLastTs = 0;
     snowRaf = requestAnimationFrame(stepSnow);
   }
@@ -537,10 +553,14 @@ function showAnnounceData(data) {
   $('#announce-ok').focus({ preventScroll: true });
 }
 
-async function loadAnnounce() {
+let lastAnnounceFetch = 0;
+async function loadAnnounce(force = false) {
   if (document.documentElement.dataset.route) return;
+  const t = Date.now();
+  if (!force && lastAnnounceFetch && t - lastAnnounceFetch < 300_000) return;
+  lastAnnounceFetch = t;
   try {
-    const res = await fetch(`/announce.json?t=${Date.now()}`, { cache: 'no-store' });
+    const res = await fetch(`/announce.json?t=${t}`, { cache: 'no-store' });
     if (!res.ok) return;
     showAnnounceData(await res.json());
   } catch {}
@@ -781,6 +801,9 @@ async function renderWallBitmap(pattern, stroke, strokeWidth) {
     `<g fill="none" stroke="${stroke}" stroke-width="${strokeWidth}" stroke-linecap="round" stroke-linejoin="round">${wallGroups.get(pattern)}</g>` +
     `</svg>`;
   const svgUrl = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+  const tc = document.createElement('canvas');
+  const wrap = document.createElement('canvas');
+  const bc = document.createElement('canvas');
   try {
     const img = await new Promise((resolve, reject) => {
       const im = new Image();
@@ -789,14 +812,12 @@ async function renderWallBitmap(pattern, stroke, strokeWidth) {
       im.src = svgUrl;
     });
     const sz = Math.round(520 * dpr);
-    const tc = document.createElement('canvas');
     tc.width = sz;
     tc.height = sz;
     const tctx = tc.getContext('2d');
     if (tctx) tctx.drawImage(img, 0, 0, sz, sz);
 
     const bsz = 130;
-    const wrap = document.createElement('canvas');
     wrap.width = bsz * 3;
     wrap.height = bsz * 3;
     const wctx = wrap.getContext('2d');
@@ -807,7 +828,6 @@ async function renderWallBitmap(pattern, stroke, strokeWidth) {
         }
       }
     }
-    const bc = document.createElement('canvas');
     bc.width = bsz;
     bc.height = bsz;
     const bctx = bc.getContext('2d');
@@ -823,6 +843,9 @@ async function renderWallBitmap(pattern, stroke, strokeWidth) {
       blurUrl: blurBlob ? URL.createObjectURL(blurBlob) : '',
     };
   } finally {
+    tc.width = tc.height = 0;
+    wrap.width = wrap.height = 0;
+    bc.width = bc.height = 0;
     URL.revokeObjectURL(svgUrl);
   }
 }
@@ -830,7 +853,7 @@ async function renderWallBitmap(pattern, stroke, strokeWidth) {
 function setWallCacheEntry(key, entry) {
   if (wallTileCache.has(key)) wallTileCache.delete(key);
   wallTileCache.set(key, entry);
-  while (wallTileCache.size > 8) {
+  while (wallTileCache.size > 4) {
     const oldestKey = wallTileCache.keys().next().value;
     if (oldestKey === activeWallKey) break;
     const old = wallTileCache.get(oldestKey);
@@ -1127,6 +1150,15 @@ function plainKey(chatId, id) {
   return `${chatId}:${id}`;
 }
 
+function rememberPlain(cacheKey, text) {
+  if (state.plain.has(cacheKey)) state.plain.delete(cacheKey);
+  state.plain.set(cacheKey, text);
+  while (state.plain.size > 2500) {
+    const oldest = state.plain.keys().next().value;
+    state.plain.delete(oldest);
+  }
+}
+
 async function plainOf(chatId, m) {
   if (!K.isEncrypted(m.body)) return m.body;
   const cacheKey = plainKey(chatId, m.id);
@@ -1138,7 +1170,7 @@ async function plainOf(chatId, m) {
     const t = await K.decryptText(chatKey, m.body);
     text = t === null ? '🔒 не удалось расшифровать' : t;
   }
-  state.plain.set(cacheKey, text);
+  rememberPlain(cacheKey, text);
   return text;
 }
 
@@ -1297,7 +1329,7 @@ function paintRouteChannel(route) {
   const c = route.chat;
   groupChatId = c.id;
   groupAvatar($('#g-avatar'), c, 'av-xl');
-  $('#g-name').textContent = c.title;
+  setEmojiText($('#g-name'), c.title);
   const since = regDate(c.createdAt);
   if (since) $('#g-name').dataset.since = since;
   else delete $('#g-name').dataset.since;
@@ -1312,7 +1344,7 @@ function paintRouteChannel(route) {
   } else {
     gSub.textContent = subs;
   }
-  $('#g-about').textContent = c.about || '';
+  setEmojiText($('#g-about'), c.about || '');
   $('#g-about').hidden = !c.about;
   $('#g-form').hidden = true;
   $('#g-members-section').hidden = true;
@@ -1627,18 +1659,21 @@ let topPrefetchDone = false;
 function prefetchTopChats() {
   if (topPrefetchDone || !state.me) return;
   topPrefetchDone = true;
-  const top = state.chats.filter((c) => !c.preview && !state.messages.has(c.id)).slice(0, 3);
+  const top = state.chats.filter((c) => !c.preview && !state.messages.has(c.id)).slice(0, 2);
   if (!top.length) return;
-  const run = () => {
+  const run = async () => {
     for (const c of top) {
-      loadChatMessages(c.id).then(() => {
+      if (!state.me || state.messages.has(c.id)) continue;
+      try {
+        await loadChatMessages(c.id);
         const list = state.messages.get(c.id) || [];
-        return Promise.all(list.map((m) => plainOf(c.id, m)));
-      }).catch(() => {});
+        await Promise.all(list.slice(-30).map((m) => plainOf(c.id, m)));
+      } catch {}
+      await new Promise((r) => setTimeout(r, 120));
     }
   };
-  if (window.requestIdleCallback) requestIdleCallback(run, { timeout: 600 });
-  else setTimeout(run, 80);
+  if (window.requestIdleCallback) requestIdleCallback(() => { run(); }, { timeout: 900 });
+  else setTimeout(run, 250);
 }
 
 async function loadChats() {
@@ -1666,13 +1701,13 @@ function refreshActiveHeader() {
     const peer = state.peers.get(chat.id) || chat.peer;
     if (peer) {
       avatarEl($('#peer-avatar'), peer, 'av-sm');
-      $('#peer-name').textContent = peer.displayName || peer.username;
+      setEmojiText($('#peer-name'), peer.displayName || peer.username);
       setPeerStatus(peer);
     }
     applyComposerMode(chat);
     return;
   }
-  $('#peer-name').textContent = chat.title;
+  setEmojiText($('#peer-name'), chat.title);
   groupAvatar($('#peer-avatar'), chat, 'av-sm');
   updateGroupStatus(chat);
   applyComposerMode(chat);
@@ -1757,7 +1792,8 @@ async function decryptPreviews() {
       return;
     }
     if (!c.lastMessage.body) return;
-    const raw = await plainOf(c.id, { id: `p${c.id}-${c.lastMessage.id}`, body: c.lastMessage.body });
+    const msgId = c.lastMessage.id;
+    const raw = await plainOf(c.id, msgId ? { id: msgId, body: c.lastMessage.body } : { id: `p${c.id}`, body: c.lastMessage.body });
     state.preview.set(c.id, msgPreviewText(raw) || 'Ответ');
     changed = true;
   }));
@@ -1816,15 +1852,21 @@ function makeChatItem(c) {
 function paintChatPresence(avWrap, peer) {
   let badge = avWrap.querySelector('.presence-dot');
   if (!peer) { badge?.remove(); return; }
+  const nextTitle = peer.online ? 'В сети' : (peer.lastSeen ? `Был(а) ${relTime(peer.lastSeen)}` : 'Не в сети');
   if (!badge) {
     badge = presenceBadge(peer);
     if (badge) avWrap.append(badge);
     return;
   }
-  badge.classList.toggle('on', !!peer.online);
-  badge.classList.toggle('off', !peer.online);
-  badge.title = peer.online ? 'В сети' : (peer.lastSeen ? `Был(а) ${relTime(peer.lastSeen)}` : 'Не в сети');
-  badge.setAttribute('aria-label', badge.title);
+  const on = !!peer.online;
+  if (badge.classList.contains('on') !== on) {
+    badge.classList.toggle('on', on);
+    badge.classList.toggle('off', !on);
+  }
+  if (badge.title !== nextTitle) {
+    badge.title = nextTitle;
+    badge.setAttribute('aria-label', nextTitle);
+  }
 }
 
 function paintChatLast(last, c, dmPeer) {
@@ -1840,7 +1882,7 @@ function paintChatLast(last, c, dmPeer) {
     if (c.type === 'channel' && isChannelMemberNotice(c.lastMessage)) {
       last.textContent = `${c.members} ${plural(c.members, 'подписчик', 'подписчика', 'подписчиков')}`;
     } else {
-      last.textContent = c.lastMessage.body;
+      setEmojiText(last, c.lastMessage.body);
     }
     return;
   }
@@ -1855,10 +1897,10 @@ function paintChatLast(last, c, dmPeer) {
   }
   const t = document.createElement('span');
   const cached = state.preview.get(c.id);
-  t.textContent = cached || (c.lastMessage.media ? 'Вложение' : 'зашифрованное сообщение');
+  setEmojiText(t, cached || (c.lastMessage.media ? 'Вложение' : 'зашифрованное сообщение'));
   if (who) {
     const p = document.createElement('b');
-    p.textContent = who;
+    setEmojiText(p, who);
     last.append(p);
   }
   /* в личных чатах видно, прочитал ли собеседник последнее сообщение:
@@ -1897,7 +1939,7 @@ function paintChatItem(btn, c, i, dmPeer) {
   }
   paintChatPresence(ui.avWrap, c.type === 'dm' ? dmPeer : null);
 
-  ui.name.textContent = c.type === 'dm' ? (dmPeer?.displayName || c.title || 'Чат') : c.title;
+  setEmojiText(ui.name, c.type === 'dm' ? (dmPeer?.displayName || c.title || 'Чат') : c.title);
   ui.time.textContent = c.lastMessage ? hhmm(c.lastMessage.at) : '';
   paintChatLast(ui.last, c, dmPeer);
 
@@ -2151,7 +2193,7 @@ async function openChat(chatId) {
   let membersReady = null;
   if (isGroup) {
     groupAvatar($('#peer-avatar'), chat, 'av-sm');
-    $('#peer-name').textContent = chat.title;
+    setEmojiText($('#peer-name'), chat.title);
     $('#chat-lock').style.display = 'none';
     updateGroupStatus(chat);
     if (!chat.preview) {
@@ -2160,7 +2202,7 @@ async function openChat(chatId) {
     }
   } else if (peer) {
     avatarEl($('#peer-avatar'), peer, 'av-sm');
-    $('#peer-name').textContent = peer.displayName || peer.username;
+    setEmojiText($('#peer-name'), peer.displayName || peer.username);
     setPeerStatus(peer);
     $('#chat-lock').style.display = '';
     $('#chat-lock').classList.toggle('off', !peer.pubKey);
@@ -2593,15 +2635,17 @@ function videoNode(chatId, media) {
   const grabPoster = () => {
     if (posterDone || !v.videoWidth) return;
     posterDone = true;
+    const cv = document.createElement('canvas');
     try {
       const w = Math.min(360, v.videoWidth);
       const h = Math.round((w * v.videoHeight) / v.videoWidth);
-      const cv = document.createElement('canvas');
       cv.width = w;
       cv.height = h;
       cv.getContext('2d').drawImage(v, 0, 0, w, h);
       v.setAttribute('poster', cv.toDataURL('image/jpeg', 0.72));
-    } catch { /* ignore */ }
+    } catch { /* ignore */ } finally {
+      cv.width = cv.height = 0;
+    }
   };
   v.addEventListener('loadeddata', () => { box.classList.add('ready'); grabPoster(); });
   v.addEventListener('seeked', grabPoster);
@@ -2610,15 +2654,30 @@ function videoNode(chatId, media) {
   });
 
   let ready = false;
+  let lastP = -1;
+  let lastTimeTxt = '';
+  let lastPlaying = null;
   const sync = () => {
     const d = v.duration || media.duration || 0;
     const p = d ? Math.min(1, v.currentTime / d) : 0;
-    fill.style.width = `${p * 100}%`;
-    time.textContent = v.currentTime > 0.05
+    const qp = Math.round(p * 1000) / 1000;
+    if (qp !== lastP) {
+      lastP = qp;
+      fill.style.transform = `scaleX(${qp})`;
+    }
+    const label = v.currentTime > 0.05
       ? `${M.clock(v.currentTime)} / ${M.clock(d)}`
       : M.clock(d);
-    box.classList.toggle('playing', !v.paused);
-    if (v.paused) setIcon(big, 'play'); else setIcon(big, 'pause');
+    if (label !== lastTimeTxt) {
+      lastTimeTxt = label;
+      time.textContent = label;
+    }
+    const playing = !v.paused;
+    if (playing !== lastPlaying) {
+      lastPlaying = playing;
+      box.classList.toggle('playing', playing);
+      setIcon(big, playing ? 'pause' : 'play');
+    }
   };
 
   const toggle = () => {
@@ -2742,13 +2801,23 @@ function stopPlayerLoop() {
   playerRaf = 0;
 }
 
+const pFillEl = $('#p-fill');
+const pToggleEl = $('#p-toggle');
+const audSheetEl = $('#aud');
+const audFillEl = $('#aud-fill');
+const audKnobEl = $('#aud-knob');
+const audCurEl = $('#aud-cur');
+const audDurEl = $('#aud-dur');
+const audBigEl = $('#aud-big');
+
 function syncPlayer() {
   const st = playerTime();
   if (!st) return;
-  $('#p-fill').style.width = st.dur ? `${Math.min(100, (st.time / st.dur) * 100)}%` : '0%';
-  setIcon($('#p-toggle'), st.paused ? 'play' : 'pause');
+  const ratio = st.dur ? Math.min(1, Math.max(0, st.time / st.dur)) : 0;
+  if (pFillEl) pFillEl.style.transform = `scaleX(${ratio})`;
+  if (pToggleEl) setIcon(pToggleEl, st.paused ? 'play' : 'pause');
   player.hooks?.tick?.(st);
-  if (!$('#aud').hidden) syncSheet(st);
+  if (audSheetEl && !audSheetEl.hidden) syncSheet(st);
 }
 
 function toggleCurrent() {
@@ -2879,11 +2948,13 @@ function closeSheet() {
 
 function syncSheet(st) {
   const p = st.dur ? Math.min(1, st.time / st.dur) : 0;
-  $('#aud-fill').style.width = `${p * 100}%`;
-  $('#aud-knob').style.left = `${p * 100}%`;
-  $('#aud-cur').textContent = M.clock(st.time);
-  $('#aud-dur').textContent = M.clock(st.dur);
-  setIcon($('#aud-big'), st.paused ? 'play' : 'pause');
+  if (audFillEl) audFillEl.style.width = `${p * 100}%`;
+  if (audKnobEl) audKnobEl.style.left = `${p * 100}%`;
+  const curTxt = M.clock(st.time);
+  const durTxt = M.clock(st.dur);
+  if (audCurEl && audCurEl.textContent !== curTxt) audCurEl.textContent = curTxt;
+  if (audDurEl && audDurEl.textContent !== durTxt) audDurEl.textContent = durTxt;
+  if (audBigEl) setIcon(audBigEl, st.paused ? 'play' : 'pause');
 }
 
 function seekTo(clientX) {
@@ -3282,6 +3353,7 @@ function mediaBlock(chatId, media, caption, msg) {
     const cap = document.createElement('div');
     cap.className = 'cap';
     fillMentions(cap, caption);
+    if (EMOJI_QUICK_RE.test(caption)) paintEmoji(cap);
     wrap.append(cap);
   }
   return wrap;
@@ -3298,6 +3370,7 @@ function openLightbox(chatId, media) {
   video.removeAttribute('src');
   box.hidden = false;
   document.body.style.overflow = 'hidden';
+  syncSnowLoop();
   mediaURL(chatId, media).then((url) => {
     if (activeLightboxMediaId !== (media?.id || 0)) return;
     if (media.kind === 'photo') {
@@ -3322,6 +3395,7 @@ function closeLightbox() {
   $('#lb-img').hidden = true;
   v.hidden = true;
   document.body.style.overflow = '';
+  syncSnowLoop();
 }
 
 $('#lb-close').addEventListener('click', closeLightbox);
@@ -3488,10 +3562,10 @@ function replyQuoteNode(reply) {
   q.dataset.replyId = String(reply.id || '');
   const a = document.createElement('span');
   a.className = 'msg-reply-author';
-  a.textContent = reply.author || 'Сообщение';
+  setEmojiText(a, reply.author || 'Сообщение');
   const t = document.createElement('span');
   t.className = 'msg-reply-text';
-  t.textContent = reply.text || 'Сообщение';
+  setEmojiText(t, reply.text || 'Сообщение');
   q.append(a, t);
   return q;
 }
@@ -3506,8 +3580,8 @@ function setReply(target) {
     body.classList.remove('reply-open');
     return;
   }
-  $('#reply-author').textContent = replyTarget.author || 'Сообщение';
-  $('#reply-text').textContent = replyTarget.text || 'Сообщение';
+  setEmojiText($('#reply-author'), replyTarget.author || 'Сообщение');
+  setEmojiText($('#reply-text'), replyTarget.text || 'Сообщение');
   bar.hidden = false;
   body.classList.add('reply-open');
 }
@@ -3790,7 +3864,7 @@ function messageNodes(chatId, list, texts, isChannelChat, seed = {}, animate = t
     if (m.kind === 'system') {
       const sys = document.createElement('div');
       sys.className = 'msg-system';
-      sys.textContent = texts[idx] || m.body;
+      setEmojiText(sys, texts[idx] || m.body);
       frag.append(sys);
       lastSender = null;
       return;
@@ -4008,7 +4082,7 @@ function addSenderName(el, chatId, m, chat = state.chats.find((c) => c.id === ch
   if (!name) return;
   const s = document.createElement('span');
   s.className = 'msg-sender';
-  s.textContent = name;
+  setEmojiText(s, name);
   el.append(s);
 }
 
@@ -4055,7 +4129,7 @@ async function appendMessage(chatId, m) {
   if (m.kind === 'system') {
     const sys = document.createElement('div');
     sys.className = 'msg-system';
-    sys.textContent = m.body;
+    setEmojiText(sys, m.body);
     wrap.append(sys);
     requestAnimationFrame(() => {
       if (chatId === state.activeId) wrap.scrollTop = wrap.scrollHeight;
@@ -4250,20 +4324,26 @@ sendBtn.addEventListener('mousedown', (e) => e.preventDefault());
 let lastInputH = 0;
 let lastInputOv = '';
 let lastInputLen = -1;
+let lastInputVal = null;
+const chatBodyEl = $('#chat-body');
 function fitInput() {
   const val = input.value;
-  if (!input.offsetParent) {
+  if (chatBodyEl?.hidden || !input.offsetParent) {
     if (lastInputH !== 38) { input.style.height = '38px'; lastInputH = 38; }
     if (lastInputOv !== 'hidden') { input.style.overflowY = 'hidden'; lastInputOv = 'hidden'; }
     lastInputLen = -1;
+    lastInputVal = null;
     return;
   }
   if (!val) {
     if (lastInputH !== 38) { input.style.height = '38px'; lastInputH = 38; }
     if (lastInputOv !== 'hidden') { input.style.overflowY = 'hidden'; lastInputOv = 'hidden'; }
     lastInputLen = 0;
+    lastInputVal = '';
     return;
   }
+  if (val === lastInputVal && lastInputH > 0) return;
+  lastInputVal = val;
   const curH = lastInputH || 38;
   const grewOnly = lastInputLen >= 0 && val.length >= lastInputLen;
   lastInputLen = val.length;
@@ -4274,8 +4354,8 @@ function fitInput() {
   const h = Math.max(38, input.scrollHeight);
   const nextH = Math.min(h, 132);
   const nextOv = h > 120 ? 'auto' : 'hidden';
-  if (lastInputH !== nextH) { input.style.height = nextH + 'px'; lastInputH = nextH; }
-  else { input.style.height = nextH + 'px'; }
+  input.style.height = nextH + 'px';
+  lastInputH = nextH;
   if (lastInputOv !== nextOv) { input.style.overflowY = nextOv; lastInputOv = nextOv; }
 }
 
@@ -4583,10 +4663,16 @@ input.addEventListener('keydown', (e) => {
     let el = e.target.closest('.msg[data-id]');
     if (!el && !e.target.closest('.msg-day, .msg-system')) {
       const cy = e.clientY;
-      for (const mNode of wrap.querySelectorAll('.msg[data-id]')) {
-        const r = mNode.getBoundingClientRect();
-        if (cy >= r.top && cy <= r.bottom) {
-          el = mNode;
+      const nodes = wrap.children;
+      let lo = 0, hi = nodes.length - 1;
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        const n = nodes[mid];
+        const r = n.getBoundingClientRect();
+        if (cy < r.top) hi = mid - 1;
+        else if (cy > r.bottom) lo = mid + 1;
+        else {
+          if (n.dataset?.id && n.classList.contains('msg')) el = n;
           break;
         }
       }
@@ -4912,9 +4998,9 @@ function bumpStickerIdle() {
     stickerAnim = null;
     body.classList.remove('stickers-anchored');
     body.style.setProperty('--sticker-h', target + 'px');
-    syncComposerHeight();
+    if (!lastComposerH) syncComposerHeight();
     pinMessagesBottom();
-  }, 1200);
+  }, 320);
 }
 
 /* Панель пришла из клавиатуры: она уже стоит в конечной позе, а каркас
@@ -4935,7 +5021,7 @@ function scheduleStickerRevealRelease() {
     /* событие resize могло потеряться — снимаем удержание, если окно
        уже вернулось на полную высоту */
     if (appViewportH() >= stickerRevealH - 4) releaseStickerReveal();
-  }, 1200);
+  }, 320);
 }
 
 function stickerTargetH() {
@@ -4963,7 +5049,7 @@ function applyStickerSwap() {
      поднимается поверх неё. Композер не двигаем, панель не сжимаем —
      когда клавиатура дошла до её верхней кромки, просто убираем панель. */
   if (stickerAnim.keep) {
-    if (appH <= stickerAnim.anchor + 2) { finishStickerClose(); return; }
+    if (appH <= stickerAnim.anchor + 16) { finishStickerClose(); return; }
     bumpStickerIdle();
     return;
   }
@@ -4995,7 +5081,7 @@ function applyStickerSwap() {
     return;
   }
   body.style.setProperty('--sticker-h', gap + 'px');
-  syncComposerHeight();
+  if (!lastComposerH) syncComposerHeight();
   pinMessagesBottom();
   bumpStickerIdle();
 }
@@ -5102,7 +5188,7 @@ function stickersToKeyboard() {
   body.classList.add('stickers-anchored');
   body.classList.remove('stickers-slide');
   body.style.setProperty('--sticker-h', lift + 'px');
-  syncComposerHeight();
+  if (!lastComposerH) syncComposerHeight();
   pinMessagesBottom();
   bumpStickerIdle();
 }
@@ -5279,14 +5365,27 @@ function ensureStickerTab() {
 
 /* вкладки строятся из добавленных наборов: «Недавние» плюс по одной
    на набор, вместо двух зашитых кнопок */
+let lastStickerTabsSig = '';
+let lastStickerPaneSig = '';
+
 function renderStickerTabs() {
   const row = $('#sticker-tabs');
   if (!row) return;
-  const frag = document.createDocumentFragment();
   const tabs = [{ key: 'recent', label: 'Недавние', icon: 'clock' }];
   for (const pack of addedStickerPacks()) {
     tabs.push({ key: `pack:${pack.slug}`, label: pack.title, thumb: pack.stickers[0] });
   }
+  const sig = tabs.map((t) => `${t.key}:${t.thumb || t.icon}`).join('|');
+  if (sig === lastStickerTabsSig && row.childElementCount === tabs.length) {
+    for (const b of row.children) {
+      const on = b.dataset.stickerTab === stickerTab;
+      b.classList.toggle('is-active', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    }
+    return;
+  }
+  lastStickerTabsSig = sig;
+  const frag = document.createDocumentFragment();
   for (const tab of tabs) {
     const b = document.createElement('button');
     b.type = 'button';
@@ -5388,6 +5487,13 @@ function renderStickerPane() {
     ? stickerPacks.find((p) => p.slug === stickerTab.slice(5) && p.added)
     : null;
   const order = stickerTab === 'recent' ? stickerRecentsRead() : (pack?.stickers || []);
+  const sig = `${stickerTab}|${order.join(',')}`;
+  if (sig === lastStickerPaneSig && list.childElementCount > 0) {
+    renderStickerTabs();
+    stickersReady = true;
+    return;
+  }
+  lastStickerPaneSig = sig;
   list.classList.toggle('is-empty', !order.length);
   if (!order.length) {
     const box = document.createElement('div');
@@ -5428,6 +5534,8 @@ function loadStickerPanel() {
     stickerPacks = [{ ...STICKER_BASE_PACK, stickers: STICKER_FALLBACK.slice() }];
     stickerPackBySticker = new Map(STICKER_FALLBACK.map((id) => [id, 'base']));
     stickerTab = '';
+    lastStickerTabsSig = '';
+    lastStickerPaneSig = '';
     stickerPackSlug = '';
     stickerShape = 'square';
     stickerCreateFiles = [];
@@ -5553,7 +5661,7 @@ function renderStickerPack() {
     return;
   }
   const count = pack.stickers.length;
-  $('#sp-title').textContent = pack.title;
+  setEmojiText($('#sp-title'), pack.title);
   $('#sp-sub').textContent = [pack.owner ? `@${pack.owner}` : '', `${count} ${stickerWord(count)}`]
     .filter(Boolean).join(' · ');
 
@@ -5815,7 +5923,7 @@ function renderStickerOwnList() {
     body.className = 'sticker-own-body';
     const title = document.createElement('span');
     title.className = 'sticker-own-title';
-    title.textContent = pack.title;
+    setEmojiText(title, pack.title);
     const sub = document.createElement('span');
     sub.className = 'sticker-own-sub';
     const count = pack.stickers.length;
@@ -6199,6 +6307,7 @@ function stickerCropFinish(result) {
   const layer = $('#sticker-crop');
   if (layer) layer.hidden = true;
   document.documentElement.classList.remove('crop-open');
+  syncSnowLoop();
   URL.revokeObjectURL(session.url);
   session.resolve(result);
 }
@@ -6492,57 +6601,29 @@ function openStickers(kbTop) {
   closeAttach();
   stickerFromKeyboard = kbTop > 0;
   const target = stickerFromKeyboard ? (kbSize || stickerTargetH()) : stickerTargetH();
-  /* высоту панели задаём ДО класса stickers-open: от неё зависит нижний
-     отступ ленты. Иначе на один кадр отступ падает до нуля, и браузер
-     подрезает прокрутку ровно на высоту клавиатуры — лента уезжает вверх
-     от низа, хотя панель потом встаёт на место. */
-  body.style.setProperty('--sticker-h', (stickerFromKeyboard ? target : 0) + 'px');
+  body.style.setProperty('--sticker-h', target + 'px');
   stickerPanel.hidden = false;
   stickerBtn.setAttribute('aria-expanded', 'true');
   body.classList.add('stickers-open');
   if (stickerFromKeyboard) {
-    /* Панель сразу в конечной позе, каркас — на всю высоту. Клавиатура
-       ещё закрывает низ, но как только начнёт уезжать, под ней уже
-       будут стикеры, а не чёрная полоса. Композер не двигается. */
     const fullH = Math.max(fullViewportH || 0, kbTop + target, appViewportH());
     stickerRevealH = fullH;
     body.classList.add('stickers-anchored');
     body.classList.remove('stickers-slide');
-    body.style.setProperty('--sticker-h', target + 'px');
     document.documentElement.style.setProperty('--app-h', fullH + 'px');
     scheduleStickerRevealRelease();
   } else {
-    /* клавиатуры нет — панель выезжает снизу, композер едет за ней */
-    body.classList.remove('stickers-anchored');
-    body.classList.add('stickers-slide');
-    body.style.setProperty('--sticker-h', '0px');
-    void body.offsetHeight;
-    body.style.setProperty('--sticker-h', target + 'px');
+    body.classList.remove('stickers-anchored', 'stickers-slide');
     clearTimeout(stickerSlideTimer);
-    stickerSlideTimer = setTimeout(() => body.classList.remove('stickers-slide'), 300);
   }
-  if (stickerFromKeyboard) {
-    /* Даём браузеру два кадра: первый рисует панель под клавиатурой,
-       второй запускает её закрытие. Так клавиатура уезжает уже по
-       готовой панели, даже если layout в этот момент тяжёлый. */
-    const token = ++stickerOpenToken;
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-      if (token !== stickerOpenToken || stickerPanel.hidden) return;
-      $('#msg-input').blur();
-    }));
-  } else {
-    /* клавиатуры нет — панель уже выехала, можно блюрить сразу */
-    $('#msg-input').blur();
-    syncComposerHeight();
-    pinMessagesBottom();
-  }
+  if (!lastComposerH) syncComposerHeight();
+  pinMessagesBottom();
+  $('#msg-input').blur();
 }
 
-stickerBtn.addEventListener('click', async () => {
+stickerBtn.addEventListener('click', () => {
   if (!stickerPanel.hidden) {
-    /* звезда всегда возвращает клавиатуру — и если панель открывали
-       от клавиатуры, и если без неё; focus сам запустит плавный обмен */
-    $('#msg-input').focus();
+    $('#msg-input').focus({ preventScroll: true });
     return;
   }
   const kbTop = stickerTapKbTop || (kbVisible ? kbTopY : 0);
@@ -6615,17 +6696,17 @@ function uploadRow(label) {
   uploadsBox.append(row);
   let hideTimer = null;
   return {
-    progress(p) { fill.style.width = `${Math.round(p * 100)}%`; },
+    progress(p) { fill.style.transform = `scaleX(${Math.max(0, Math.min(1, p))})`; },
     label(t) { text.textContent = t; },
     done() {
       row.classList.add('done');
-      fill.style.width = '100%';
+      fill.style.transform = 'scaleX(1)';
       hideTimer = setTimeout(() => { row.remove(); if (!uploadsBox.children.length) uploadsBox.hidden = true; }, 900);
     },
     fail(msg) {
       row.classList.add('err');
       text.textContent = msg;
-      fill.style.width = '0%';
+      fill.style.transform = 'scaleX(0)';
       const t = hideTimer;
       if (t) clearTimeout(t);
       setTimeout(() => { row.remove(); if (!uploadsBox.children.length) uploadsBox.hidden = true; }, 4000);
@@ -7100,10 +7181,10 @@ function resultRow(fillAvatar, title, nick, onPick) {
   const meta = document.createElement('div');
   const n = document.createElement('div');
   n.className = 'result-name';
-  n.textContent = title;
+  setEmojiText(n, title);
   const k = document.createElement('div');
   k.className = 'result-nick';
-  k.textContent = nick;
+  setEmojiText(k, nick);
   meta.append(n, k);
   b.append(av, meta);
   b.addEventListener('click', onPick);
@@ -7174,7 +7255,7 @@ async function openUsersPage() {
       body.className = 'user-row-body';
       const n = document.createElement('div');
       n.className = 'user-row-name';
-      n.textContent = u.displayName;
+      setEmojiText(n, u.displayName);
       const k = document.createElement('div');
       k.className = 'user-row-nick';
       k.textContent = '@' + u.username;
@@ -7183,7 +7264,7 @@ async function openUsersPage() {
       if (bio) {
         const d = document.createElement('div');
         d.className = 'user-row-bio';
-        d.textContent = bio;
+        setEmojiText(d, bio);
         body.append(d);
       }
       b.append(av, body);
@@ -7481,7 +7562,7 @@ function renderPicked() {
     const chip = document.createElement('span');
     chip.className = 'chip';
     const name = document.createElement('span');
-    name.textContent = u.displayName;
+    setEmojiText(name, u.displayName);
     const x = document.createElement('button');
     x.type = 'button';
     x.className = 'chip-x';
@@ -7553,7 +7634,7 @@ async function openGroupSheet(chatId) {
   $('#g-confirm-text').textContent = `Удалить ${noun} навсегда? Все сообщения и файлы исчезнут у ${who}.`;
   groupAvatar($('#g-avatar'), chat, 'av-xl');
   const gName = $('#g-name');
-  gName.textContent = chat.title;
+  setEmojiText(gName, chat.title);
   const chanSince = chat.type === 'channel' ? regDate(chat.createdAt) : '';
   if (chanSince) gName.dataset.since = chanSince;
   else delete gName.dataset.since;
@@ -7573,7 +7654,7 @@ async function openGroupSheet(chatId) {
       ? (canEdit ? `юзернейм не задан · ${subs}` : subs)
       : subs;
   }
-  $('#g-about').textContent = chat.about || '';
+  setEmojiText($('#g-about'), chat.about || '');
   $('#g-about').hidden = !chat.about;
   $('#g-form').hidden = !canEdit;
   $('#g-username-field').hidden = chat.type !== 'channel';
@@ -7626,7 +7707,7 @@ function renderMembers(chat, members) {
     body.className = 'm-body';
     const name = document.createElement('span');
     name.className = 'm-name';
-    name.textContent = m.id === state.me.id ? `${m.displayName} · ты` : m.displayName;
+    setEmojiText(name, m.id === state.me.id ? `${m.displayName} · ты` : m.displayName);
     const isOwner = m.role === 'owner' || m.id === chat.ownerId;
     const roleEl = document.createElement('span');
     roleEl.className = 'm-role' + (isOwner || m.role !== 'member' ? ' admin' : '');
@@ -7848,10 +7929,10 @@ function openUserSheet(user) {
 
 function paintPeerSheet(peer) {
   avatarEl($('#p-avatar'), peer, 'av-xl');
-  $('#p-name').textContent = peer.displayName || peer.username;
+  setEmojiText($('#p-name'), peer.displayName || peer.username);
   $('#p-nick').textContent = '@' + peer.username;
   const bio = (peer.bio || '').trim();
-  $('#p-bio').textContent = bio || 'Без описания';
+  setEmojiText($('#p-bio'), bio || 'Без описания');
   $('#p-bio').classList.toggle('is-empty', !bio);
   setPeerSheetStatus(peer);
   const since = regDate(peer.createdAt);
@@ -8023,7 +8104,7 @@ function fillProfile() {
   avatarEl($('#pf-avatar'), me, 'av-lg');
   if ($('#pf-avatar-edit')) avatarEl($('#pf-avatar-edit'), me, 'av-xl');
   avatarEl($('#me-avatar'), me, 'av-sm');
-  $('#pf-name').textContent = me.displayName;
+  setEmojiText($('#pf-name'), me.displayName);
   $('#pf-nick').textContent = '@' + me.username;
   $('#pf-name-input').value = me.displayName;
   $('#pf-bio-input').value = me.bio || '';
@@ -9503,9 +9584,9 @@ function paintCallPeer() {
   avatarEl($('#call-avatar'), peer, 'av-sm');
   avatarEl($('#call-avatar-big'), peer, 'av-xl');
   const name = peer?.displayName || peer?.username || 'Звонок';
-  $('#call-name').textContent = name;
-  $('#call-stage-name').textContent = name;
-  $('#call-mini-name').textContent = name;
+  setEmojiText($('#call-name'), name);
+  setEmojiText($('#call-stage-name'), name);
+  setEmojiText($('#call-mini-name'), name);
 }
 
 function setCallStatus(text) {
@@ -9532,6 +9613,7 @@ function openCallUi(mode) {
   el.hidden = false;
   el.dataset.state = mode;
   el.dataset.video = '0';
+  syncSnowLoop();
   $('#call-mini').hidden = true;
   call.minimized = false;
   paintCallPeer();
@@ -9560,6 +9642,7 @@ function closeCallUi() {
   el.hidden = true;
   el.dataset.state = 'idle';
   el.dataset.video = '0';
+  syncSnowLoop();
   $('#call-mini').hidden = true;
   $('#call-answer').hidden = true;
   $('#call-unmute').hidden = true;
@@ -10210,7 +10293,7 @@ function minimizeCall() {
   const mini = $('#call-mini');
   mini.hidden = false;
   mini.dataset.state = call.state;
-  $('#call-mini-name').textContent = call.peer?.displayName || call.peer?.username || 'Звонок';
+  setEmojiText($('#call-mini-name'), call.peer?.displayName || call.peer?.username || 'Звонок');
   $('#call-mini-time').textContent = $('#call-timer').textContent || '00:00';
   $('#call-pip').hidden = true;
 }
@@ -10353,11 +10436,10 @@ const EMOJI_OPTS = {
   folder: 'svg',
   ext: '.svg',
   className: 'emoji',
-  attributes: () => ({ draggable: 'false', decoding: 'async' }),
+  attributes: () => ({ draggable: 'false', decoding: 'async', loading: 'lazy' }),
 };
 
 const twemojiBacklog = new Set();
-let emojiMutating = false;
 
 function paintEmoji(root) {
   if (!root) return;
@@ -10367,14 +10449,18 @@ function paintEmoji(root) {
     twemojiBacklog.add(root);
     return;
   }
-  emojiMutating = true;
   try {
     window.twemoji.parse(root, EMOJI_OPTS);
   } catch {
     /* не критично */
-  } finally {
-    queueMicrotask(() => { emojiMutating = false; });
   }
+}
+
+function setEmojiText(node, text) {
+  if (!node) return;
+  const val = text == null ? '' : String(text);
+  node.textContent = val;
+  if (val && EMOJI_QUICK_RE.test(val)) paintEmoji(node);
 }
 
 function flushTwemojiBacklog() {
@@ -10389,60 +10475,6 @@ if (!window.twemoji) {
   twEl?.addEventListener('load', flushTwemojiBacklog, { once: true });
   document.addEventListener('DOMContentLoaded', flushTwemojiBacklog, { once: true });
 }
-
-/* в поля ввода и служебные блоки не лезем: там текст должен остаться текстом */
-const EMOJI_SKIP = 'svg,textarea,input,script,style,select,iframe,noscript,pre,code,[contenteditable="true"]';
-
-function emojiAllowed(node) {
-  if (!node || node.nodeType !== 1) return false;
-  try { return !node.closest(EMOJI_SKIP); } catch { return false; }
-}
-
-const emojiPending = new Set();
-let emojiQueued = false;
-
-function queueEmoji(node) {
-  if (!emojiAllowed(node)) return;
-  const txt = node.textContent;
-  if (!txt || !EMOJI_QUICK_RE.test(txt)) return;
-  emojiPending.add(node);
-  if (emojiQueued) return;
-  emojiQueued = true;
-  requestAnimationFrame(() => {
-    emojiQueued = false;
-    let list = [...emojiPending].filter((n) => n.isConnected && emojiAllowed(n) && !n.matches('img.emoji'));
-    emojiPending.clear();
-    list = list.filter((n) => !list.some((other) => other !== n && other.contains(n)));
-    if (list.length > 6) {
-      const root = list[0].closest('#messages, #chat-list, .sheet-panel, .users-page, .aud-panel');
-      if (root && list.every((n) => root.contains(n))) list = [root];
-    }
-    for (const n of list) paintEmoji(n);
-  });
-}
-
-function watchEmoji() {
-  new MutationObserver((records) => {
-    if (emojiMutating) return;
-    for (const r of records) {
-      if (r.type === 'characterData') {
-        if (r.target.nodeValue && EMOJI_QUICK_RE.test(r.target.nodeValue)) {
-          queueEmoji(r.target.parentNode);
-        }
-        continue;
-      }
-      for (const n of r.addedNodes) {
-        if (n.nodeType === 3) {
-          if (n.nodeValue && EMOJI_QUICK_RE.test(n.nodeValue)) queueEmoji(n.parentNode);
-        } else if (n.nodeType === 1 && !n.classList?.contains('emoji') && n.tagName !== 'svg' && n.tagName !== 'SVG') {
-          queueEmoji(n);
-        }
-      }
-    }
-  }).observe(document.body, { childList: true, subtree: true, characterData: true });
-}
-
-watchEmoji();
 
 /* ------------------------------------------------------ размер окна */
 
@@ -10766,19 +10798,32 @@ $('#msg-input').addEventListener('focus', cancelKbClose);
   const SCALE = 1 / 2.5;
   const BLEED_CSS = 36;
   const BLEED_PX = Math.round(BLEED_CSS * SCALE);
+  const PROXY_MAX = 48;
 
   const canvas = document.createElement('canvas');
   canvas.className = 'glass-canvas';
   shift.replaceChildren(canvas);
   const outCtx = canvas.getContext('2d');
-  const srcCanvas = document.createElement('canvas');
-  const srcCtx = srcCanvas.getContext('2d');
+  const bandSrcCanvas = document.createElement('canvas');
+  const bandSrcCtx = bandSrcCanvas.getContext('2d');
+  const bandCanvas = document.createElement('canvas');
+  const bandCtx = bandCanvas.getContext('2d');
+  const imgProxyMap = new WeakMap();
+  const imgDecoding = new WeakSet();
+  const imgRedraw = new WeakSet();
 
   let maskUrl = '';
+  let layoutRaf = 0;
   let layoutTimer = 0;
   let drawRaf = 0;
   let dirtyBoxes = true;
   let dirtyDraw = true;
+  let bandValid = false;
+  let bandTop = 0;
+  let bandBottom = 0;
+  let bandCssSpan = 640;
+  let bandPxH = 0;
+  let bandW = 0;
   let msgBoxes = [];
   let lastDrawTop = -1;
   let lastShiftOn = false;
@@ -10790,6 +10835,56 @@ $('#msg-input').addEventListener('focus', cancelKbClose);
   let offsetX = 0;
   let relTop = 0;
   let lastWallBox = '';
+
+  function buildImgProxy(img, src, nw, nh) {
+    const sc = PROXY_MAX / Math.max(nw, nh);
+    const pw = Math.max(8, Math.round(nw * sc));
+    const ph = Math.max(8, Math.round(nh * sc));
+    const cv = document.createElement('canvas');
+    cv.width = pw;
+    cv.height = ph;
+    const ctx = cv.getContext('2d');
+    if (!ctx) {
+      cv.width = cv.height = 0;
+      return null;
+    }
+    try {
+      ctx.drawImage(img, 0, 0, pw, ph);
+      imgProxyMap.set(img, { src, w: nw, h: nh, cv });
+      return cv;
+    } catch {
+      cv.width = cv.height = 0;
+      return null;
+    }
+  }
+
+  function imgProxy(img, redrawOnDecode = true) {
+    if (!img || !img.complete || img.naturalWidth <= 0) return null;
+    const nw = img.naturalWidth;
+    const nh = img.naturalHeight;
+    if (nw <= PROXY_MAX && nh <= PROXY_MAX) return img;
+    const src = img.currentSrc || img.src;
+    const cached = imgProxyMap.get(img);
+    if (cached && cached.src === src && cached.w === nw && cached.h === nh) return cached.cv;
+    if (typeof img.decode === 'function') {
+      if (redrawOnDecode) imgRedraw.add(img);
+      if (!imgDecoding.has(img)) {
+        imgDecoding.add(img);
+        img.decode().then(() => {
+          if (buildImgProxy(img, src, nw, nh) && imgRedraw.has(img)) {
+            bandValid = false;
+            dirtyDraw = true;
+            queueDraw();
+          }
+        }).catch(() => {}).finally(() => {
+          imgDecoding.delete(img);
+          imgRedraw.delete(img);
+        });
+      }
+      return null;
+    }
+    return buildImgProxy(img, src, nw, nh) || img;
+  }
 
   const palette = {
     mine: '#175746',
@@ -10886,19 +10981,17 @@ $('#msg-input').addEventListener('focus', cancelKbClose);
       }
     }
     msgBoxes = items;
+    let warmed = 0;
+    for (let i = items.length - 1; i >= 0 && warmed < 24; i--) {
+      const im = items[i].img;
+      if (im && im.complete && im.naturalWidth > PROXY_MAX && !imgProxyMap.has(im)) {
+        imgProxy(im, false);
+        warmed++;
+      }
+    }
   }
 
-  function drawGlass() {
-    drawRaf = 0;
-    if (body.hidden || composer.hidden || strip.hidden || stripW < 2 || stripH < 2 || !outCtx || !srcCtx) return;
-    if (dirtyBoxes) measureBoxes();
-    const s = list.scrollTop;
-    if (!dirtyDraw && s === lastDrawTop) return;
-    dirtyDraw = false;
-    lastDrawTop = s;
-
-    const from = s + relTop - BLEED_CSS;
-    const to = s + relTop + stripH + BLEED_CSS;
+  function findFirstBox(from) {
     let lo = 0;
     let hi = msgBoxes.length - 1;
     let first = -1;
@@ -10911,8 +11004,92 @@ $('#msg-input').addEventListener('focus', cancelKbClose);
         lo = mid + 1;
       }
     }
+    return first;
+  }
 
-    if (first < 0 || msgBoxes[first].top > to) {
+  function rebuildBand(viewTop) {
+    bandCssSpan = Math.max(1280, Math.ceil(stripH * 2.5));
+    const minTop = Math.floor(viewTop);
+    bandTop = Math.min(minTop, Math.max(0, Math.floor(viewTop - (bandCssSpan - stripH) * 0.5)));
+    bandBottom = bandTop + bandCssSpan;
+    const needH = Math.ceil(bandCssSpan * SCALE) + BLEED_PX * 2;
+    if (bandW !== sw || bandPxH !== needH) {
+      bandW = sw;
+      bandPxH = needH;
+      bandSrcCanvas.width = sw;
+      bandSrcCanvas.height = needH;
+      bandCanvas.width = sw;
+      bandCanvas.height = needH;
+    }
+    bandSrcCtx.clearRect(0, 0, sw, needH);
+    const bFrom = bandTop - BLEED_CSS;
+    const bTo = bandBottom + BLEED_CSS;
+    const first = findFirstBox(bFrom);
+    let drewAny = false;
+    if (first >= 0) {
+      for (let i = first; i < msgBoxes.length; i++) {
+        const b = msgBoxes[i];
+        if (b.top > bTo) break;
+        const rx = (offsetX + b.left) * SCALE;
+        const ry = (b.top - bandTop) * SCALE + BLEED_PX;
+        const rw = b.width * SCALE;
+        const rh = b.height * SCALE;
+        if (rw < 0.5 || rh < 0.5) continue;
+        if (!b.sticker) {
+          bandSrcCtx.fillStyle = palette[b.kind] || palette.them;
+          bandSrcCtx.fillRect(rx, ry, rw, rh);
+          drewAny = true;
+        }
+        const srcImg = imgProxy(b.img);
+        if (srcImg) {
+          try {
+            bandSrcCtx.drawImage(srcImg, rx, ry, rw, rh);
+            drewAny = true;
+          } catch {}
+        }
+      }
+    }
+    bandCtx.clearRect(0, 0, sw, needH);
+    if (drewAny) {
+      if ('filter' in bandCtx) bandCtx.filter = 'blur(5px) saturate(1.45)';
+      bandCtx.drawImage(bandSrcCanvas, 0, 0);
+      if ('filter' in bandCtx) bandCtx.filter = 'none';
+    }
+    bandValid = true;
+  }
+
+  function drawGlass() {
+    drawRaf = 0;
+    if (body.hidden || composer.hidden || strip.hidden || stripW < 2 || stripH < 2 || !outCtx || !bandSrcCtx || !bandCtx) return;
+    if (dirtyBoxes) {
+      measureBoxes();
+      bandValid = false;
+    }
+    const s = list.scrollTop;
+    if (!dirtyDraw && s === lastDrawTop && bandValid) return;
+    dirtyDraw = false;
+    lastDrawTop = s;
+
+    const viewTop = s + relTop;
+    const viewBottom = viewTop + stripH;
+    const from = viewTop - BLEED_CSS;
+    const to = viewBottom + BLEED_CSS;
+    const first = findFirstBox(from);
+
+    let hasVis = false;
+    if (first >= 0) {
+      for (let i = first; i < msgBoxes.length; i++) {
+        const b = msgBoxes[i];
+        if (b.top > to) break;
+        if (b.width * SCALE < 0.5 || b.height * SCALE < 0.5) continue;
+        if (!b.sticker || (b.img && b.img.complete && b.img.naturalWidth > 0)) {
+          hasVis = true;
+          break;
+        }
+      }
+    }
+
+    if (!hasVis) {
       if (lastShiftOn) {
         shift.classList.remove('on');
         lastShiftOn = false;
@@ -10921,38 +11098,16 @@ $('#msg-input').addEventListener('focus', cancelKbClose);
       return;
     }
 
-    srcCtx.clearRect(0, 0, sw, sh + BLEED_PX * 2);
-    let drew = false;
-    for (let i = first; i < msgBoxes.length; i++) {
-      const b = msgBoxes[i];
-      if (b.top > to) break;
-      const rx = (offsetX + b.left) * SCALE;
-      const ry = (b.top - s - relTop) * SCALE + BLEED_PX;
-      const rw = b.width * SCALE;
-      const rh = b.height * SCALE;
-      if (rw < 0.5 || rh < 0.5) continue;
-      if (!b.sticker) {
-        srcCtx.fillStyle = palette[b.kind] || palette.them;
-        srcCtx.fillRect(rx, ry, rw, rh);
-        drew = true;
-      }
-      if (b.img && b.img.complete && b.img.naturalWidth > 0) {
-        try {
-          srcCtx.drawImage(b.img, rx, ry, rw, rh);
-          drew = true;
-        } catch {}
-      }
+    if (!bandValid || viewTop < bandTop || viewBottom > bandBottom) {
+      rebuildBand(viewTop);
     }
 
+    const srcY = (viewTop - bandTop) * SCALE + BLEED_PX;
     outCtx.clearRect(0, 0, sw, sh);
-    if (drew) {
-      if ('filter' in outCtx) outCtx.filter = 'blur(5px) saturate(1.45)';
-      outCtx.drawImage(srcCanvas, 0, -BLEED_PX);
-      if ('filter' in outCtx) outCtx.filter = 'none';
-    }
-    if (drew !== lastShiftOn) {
-      shift.classList.toggle('on', drew);
-      lastShiftOn = drew;
+    outCtx.drawImage(bandCanvas, 0, srcY, sw, sh, 0, 0, sw, sh);
+    if (!lastShiftOn) {
+      shift.classList.add('on');
+      lastShiftOn = true;
     }
   }
 
@@ -11027,16 +11182,22 @@ $('#msg-input').addEventListener('focus', cancelKbClose);
       sh = nextSh;
       canvas.width = sw;
       canvas.height = sh;
-      srcCanvas.width = sw;
-      srcCanvas.height = sh + BLEED_PX * 2;
+      bandValid = false;
     }
     dirtyDraw = true;
     drawGlass();
   }
 
-  function scheduleLayout(ms = 32) {
-    clearTimeout(layoutTimer);
-    layoutTimer = setTimeout(layout, ms);
+  function scheduleLayout(ms = 0) {
+    if (ms > 0) {
+      clearTimeout(layoutTimer);
+      layoutTimer = setTimeout(() => {
+        layoutTimer = 0;
+        if (!layoutRaf) layoutRaf = requestAnimationFrame(() => { layoutRaf = 0; layout(); });
+      }, ms);
+      return;
+    }
+    if (!layoutRaf) layoutRaf = requestAnimationFrame(() => { layoutRaf = 0; layout(); });
   }
 
   readColors();
@@ -11045,6 +11206,7 @@ $('#msg-input').addEventListener('focus', cancelKbClose);
     if (e.target?.tagName === 'IMG') {
       dirtyBoxes = true;
       dirtyDraw = true;
+      bandValid = false;
       queueDraw();
     }
   }, true);
@@ -11052,6 +11214,7 @@ $('#msg-input').addEventListener('focus', cancelKbClose);
   new MutationObserver(() => {
     dirtyBoxes = true;
     dirtyDraw = true;
+    bandValid = false;
     queueDraw();
   }).observe(list, { childList: true });
 
@@ -11064,6 +11227,7 @@ $('#msg-input').addEventListener('focus', cancelKbClose);
   new MutationObserver(() => {
     readColors();
     dirtyDraw = true;
+    bandValid = false;
     scheduleLayout(20);
   }).observe(document.documentElement, {
     attributes: true,
@@ -11073,6 +11237,7 @@ $('#msg-input').addEventListener('focus', cancelKbClose);
   const roList = new ResizeObserver(() => {
     dirtyBoxes = true;
     dirtyDraw = true;
+    bandValid = false;
     scheduleLayout(20);
   });
   roList.observe(list);
@@ -11081,6 +11246,7 @@ $('#msg-input').addEventListener('focus', cancelKbClose);
   window.addEventListener('resize', () => {
     dirtyBoxes = true;
     dirtyDraw = true;
+    bandValid = false;
     scheduleLayout(60);
   }, { passive: true });
 

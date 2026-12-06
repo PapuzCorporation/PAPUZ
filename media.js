@@ -43,6 +43,7 @@ export async function compressImage(file, maxSide = LIMITS.photoSide, quality = 
   ctx.drawImage(img, 0, 0, w, h);
   img.close?.();
   const blob = await new Promise((res) => canvas.toBlob(res, 'image/jpeg', quality));
+  canvas.width = canvas.height = 0;
   if (!blob) throw new Error('Не получилось сжать фото');
   return { blob, width: w, height: h };
 }
@@ -62,9 +63,9 @@ export async function encryptBlob(key, blob) {
 export async function decryptBlob(key, blob, mime) {
   const all = new Uint8Array(await blob.arrayBuffer());
   const plain = await crypto.subtle.decrypt(
-    { name: 'AES-GCM', iv: all.slice(0, 12) },
+    { name: 'AES-GCM', iv: all.subarray(0, 12) },
     key,
-    all.slice(12)
+    all.subarray(12)
   );
   return new Blob([plain], { type: mime || 'application/octet-stream' });
 }

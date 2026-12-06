@@ -70,8 +70,8 @@ export async function wrapPrivateBytes(privBytes, password) {
 export async function unwrapIdentity(encPriv, kdfSalt, kdfIter, password) {
   const kek = await kekFromPassword(password, kdfSalt, kdfIter);
   const all = b64d(encPriv);
-  const iv = all.slice(0, 12);
-  const ct = all.slice(12);
+  const iv = all.subarray(0, 12);
+  const ct = all.subarray(12);
   const pkcs8 = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, kek, ct);
   return crypto.subtle.importKey('pkcs8', pkcs8, { name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
 }
@@ -117,8 +117,8 @@ export async function decryptText(chatKey, payload) {
   if (typeof payload !== 'string' || !payload.startsWith('v1:')) return null;
   try {
     const all = b64d(payload.slice(3));
-    const iv = all.slice(0, 12);
-    const ct = all.slice(12);
+    const iv = all.subarray(0, 12);
+    const ct = all.subarray(12);
     const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, chatKey, ct);
     return dec.decode(plain);
   } catch {

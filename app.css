@@ -605,8 +605,8 @@ html:not([data-screen="app"]) .snow{display:none!important}
 .p-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px;text-align:left;padding:2px 0;color:inherit}
 .p-title{font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--player-title)}
 .p-track{height:3px;border-radius:3px;background:var(--player-track);overflow:hidden}
-.p-track i{display:block;height:100%;width:0;border-radius:3px;
-  background:var(--accent-grad-3)}
+.p-track i{display:block;height:100%;width:100%;border-radius:3px;
+  background:var(--accent-grad-3);transform:scaleX(0);transform-origin:left center}
 .p-close{width:30px;height:30px;flex:none;display:grid;place-items:center;color:var(--muted);border-radius:50%}
 .p-close:hover{color:var(--ink);background:var(--player-close-bg)}
 .p-close .ico{width:14px;height:14px}
@@ -668,7 +668,7 @@ html:not([data-screen="app"]) .snow{display:none!important}
    композер при открытии поднимается над ней */
 html .sticker-panel{
   position:absolute;left:0;right:0;bottom:0;z-index:3;
-  width:auto;max-width:none;box-sizing:border-box;
+  width:auto;max-width:none;box-sizing:border-box;contain:layout style;
   padding:0;overflow:hidden;
   display:flex;flex-direction:column;
   border-radius:18px 18px 0 0;
@@ -682,9 +682,9 @@ html .sticker-panel{
 html #chat-body.stickers-open .sticker-panel{height:var(--sticker-h,0px)}
 /* выезд снизу — только когда клавиатуры не было; при подмене панель
    растёт вместе с уезжающей клавиатурой без отдельной анимации */
-html #chat-body.stickers-slide .sticker-panel{animation:stickerUp .22s var(--ease) both}
+html #chat-body.stickers-slide .sticker-panel{animation:none}
 html #chat-body.stickers-slide .composer,
-html #chat-body.stickers-slide .ch-sub{transition:bottom .24s var(--ease)}
+html #chat-body.stickers-slide .ch-sub{transition:none}
 html #chat-body.stickers-anchored .composer,
 html #chat-body.stickers-anchored .ch-sub{transition:none}
 html #chat-body.stickers-open .composer,
@@ -916,7 +916,6 @@ html[data-wallpaper] .glass-wall{display:block}
    safari — нативный многослойный -webkit-backdrop-filter без SVG;
    full — Crystal Rim: нативный blur + SVG-преломление на ободке (Firefox).
    В safari/full копия ленты не строится, поэтому лента не режется. */
-.glass-defs{position:absolute;width:0;height:0;overflow:hidden;pointer-events:none}
 html[data-glass="safari"] .glass-strip,
 html[data-glass="full"] .glass-strip{display:none!important}
 
@@ -1691,9 +1690,6 @@ html[data-theme="simple"]{--them-solid:#202020;--day-solid:#1e1e1e;--system-soli
 .chat-wall::after{content:"";position:absolute;inset:0;pointer-events:none;
   background-image:var(--wp-tile,none);background-repeat:repeat;background-size:520px 520px;
   opacity:var(--wp-line-opacity)}
-.wall-svg{display:none}
-.wall-rect{fill:none}
-.wp-sprite{position:absolute;width:0;height:0;overflow:hidden}
 html[data-wallpaper] .chat-wall{display:block}
 html[data-wallpaper] .messages{position:relative;z-index:1;background:transparent}
 
@@ -1884,8 +1880,8 @@ html[data-wallpaper] .messages{
   padding:22px 9px 8px;background:linear-gradient(180deg,transparent,rgba(0,0,0,.62))}
 .v-track{flex:1;height:3.5px;border-radius:4px;background:var(--v-track);position:relative;cursor:pointer}
 .v-track::after{content:"";position:absolute;inset:-8px 0}
-.v-track i{position:absolute;inset:0;width:0;border-radius:4px;
-  background:var(--accent-grad-v)}
+.v-track i{position:absolute;inset:0;width:100%;border-radius:4px;
+  background:var(--accent-grad-v);transform:scaleX(0);transform-origin:left center}
 .v-time{font-size:10.5px;color:rgba(255,255,255,.82);line-height:1;letter-spacing:.02em;
   font-variant-numeric:tabular-nums;white-space:nowrap}
 .v-btn{width:26px;height:26px;display:grid;place-items:center;color:rgba(255,255,255,.9);flex:none}
@@ -2031,8 +2027,8 @@ html[data-glass="clone"] .attach-menu::after{
 .upload{display:flex;align-items:center;gap:9px;padding:8px 12px;border-radius:13px;font-size:12.5px;
   background:var(--upload-bg);border:1px solid var(--line-strong);box-shadow:var(--upload-shadow)}
 .upload .u-bar{width:64px;height:4px;border-radius:4px;background:var(--upload-track);overflow:hidden;flex:none}
-.upload .u-bar i{display:block;height:100%;width:0;background:var(--accent-grad-3);
-  transition:width .2s linear}
+.upload .u-bar i{display:block;height:100%;width:100%;background:var(--accent-grad-3);
+  transform:scaleX(0);transform-origin:left center;transition:transform .2s linear}
 .upload.done{border-color:var(--upload-done-line)}
 .upload.err{border-color:var(--upload-err-line);color:var(--upload-err-ink)}
 
